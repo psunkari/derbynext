@@ -214,7 +214,8 @@ export function readInstallation(options: InstallationOptions): Environment {
   let config: DerbyNextConfig;
   let configured: boolean;
   if (hosted()) {
-    config = { version: 1, connection: null, homedir: null, roles: defaultRoles(), post_setup_role: null };
+    const roles = defaultRoles().map((r) => (r.name === '' ? { ...r, permissions: 0 } : r));
+    config = { version: 1, connection: null, homedir: null, roles, post_setup_role: null };
     configured = false;
   } else if (native) {
     config = native;

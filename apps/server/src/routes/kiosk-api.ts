@@ -167,6 +167,10 @@ const slashes = (page: string): string => page.replaceAll('\\', '/');
 export function registerKioskApi(router: Router, app: AppContext): void {
   const withDb = async (req: HttpContext['req'], res: HttpContext['res']) => {
     const { session, setCookies } = await loadSession(app, req);
+    if (hosted() && (session.permissions & (Permission.PresentAwards | Permission.ViewRaceResults)) === 0) {
+      sendJson(res, 403, { error: 'forbidden', message: 'Pair this display or sign in to view kiosk data.' });
+      return null;
+    }
     const dbCtx = await openSessionDatabase(session);
     if (!dbCtx) {
       sendJson(res, 503, { error: 'not-configured', message: 'Race database not configured.' });

@@ -50,7 +50,7 @@ export function registerKioskPages(router: Router, app: AppContext): void {
     // A screen may show award presentations (hosted, a paired display may already)
     const changes: Parameters<AppContext['updateSession']>[2] = atHostedRace ? {} : { orPermissions: Permission.PresentAwards };
     const display = session.device?.kind === 'display' ? session.device : undefined;
-    if (atHostedRace && !q.has('page') && !(session.permissions & Permission.PresentAwards)) {
+    if (atHostedRace && (session.permissions & (Permission.PresentAwards | Permission.ViewRaceResults)) === 0) {
       res.writeHead(302, { location: racePath('/pair') });
       res.end();
       return;
@@ -96,6 +96,11 @@ export function registerKioskPages(router: Router, app: AppContext): void {
   router.get('/kiosk/now-racing', async ({ req, res }) => {
     const { session } = await loadSession(app, req);
     if (!session.configured) return false;
+    if (hosted() && currentRace() !== undefined && (session.permissions & (Permission.PresentAwards | Permission.ViewRaceResults)) === 0) {
+      res.writeHead(302, { location: racePath('/pair') });
+      res.end();
+      return;
+    }
     sendHtml(res, 200, kioskDocument({ page: 'kiosks/now-racing.kiosk' }));
   });
 }

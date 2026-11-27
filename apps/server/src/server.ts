@@ -7,7 +7,7 @@ import { accountRoutes, type NewRaceSettings } from './http/account-routes.ts';
 import { adminRoutes } from './http/admin-routes.ts';
 import { renderSiteShell } from './ui/site-shell.ts';
 import { makeRaceFolder } from './routes/setup.ts';
-import { RESERVED_SLUGS, SLUG_PATTERN, withRace } from './http/race-context.ts';
+import { currentRace, RESERVED_SLUGS, SLUG_PATTERN, withRace } from './http/race-context.ts';
 import { createReadStream, statSync } from 'node:fs';
 import http from 'node:http';
 import { dirname } from 'node:path';
@@ -214,7 +214,14 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
 
   if (options.changes) {
     const changes = options.changes;
-    router.get(CHANGES_PATH, ({ req, res }) => {
+    router.get(CHANGES_PATH, async ({ req, res }) => {
+      if (hosted() && currentRace()) {
+        const access = await accessAtRace(req);
+        if (!access?.role && !access?.device) {
+          sendJson(res, 403, { error: 'forbidden', message: 'Not authorized.' });
+          return;
+        }
+      }
       stats.node++;
       changes.subscribe(req, res);
     });

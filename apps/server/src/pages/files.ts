@@ -8,12 +8,14 @@
 
 import { readdirSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
+import { hosted } from '../db/race-db.ts';
 import { TypedDb } from '../db/typed-db.ts';
 import { Photos } from '../domain/photos.ts';
 import { websiteFiles } from '../http/static-files.ts';
 import { siteOrigin } from '../http/account-routes.ts';
 import { SIGNED_URL_SECONDS } from '../media/object-store.ts';
 import type { RaceFiles } from '../media/race-files.ts';
+import { Permission } from '../session/permissions.ts';
 import type { PageContext } from './pages.ts';
 
 export type FileResult =
@@ -76,6 +78,12 @@ export const photoRoute: FileRoute = {
     const parts = pathInfo.split('/');
     const db = ctx.db;
     if (parts[2] !== 'file' && parts[2] !== 'racer') return { status: 404, text: 'Malformed URL\n' };
+    if (hosted() && parts[1] === 'head') {
+      const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+      if ((perms & (Permission.ViewRaceResults | Permission.PresentAwards | Permission.PhotoUpload)) === 0) {
+        return { status: 403, text: 'Not authorized.\n' };
+      }
+    }
     const repo = (await Photos.load(db, ctx.cwd)).repository(parts[1]);
     if (!repo) return { status: 404, text: 'No such repository\n' };
 

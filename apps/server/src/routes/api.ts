@@ -209,6 +209,10 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
 
   router.get('/api/race/state', async ({ req, res }) => {
     const { session, setCookies } = await loadSession(app, req);
+    if (hosted() && (session.permissions & (Permission.ViewRaceResults | Permission.PresentAwards | Permission.TimerMessage)) === 0) {
+      sendJson(res, 403, { error: 'forbidden', message: 'Not authorized.' });
+      return;
+    }
     const dbCtx = await openSessionDatabase(session);
     if (!dbCtx) {
       sendJson(res, 503, { error: 'not-configured', message: 'Race database not configured.' });
@@ -564,6 +568,10 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
 
   router.get('/api/ondeck', async ({ req, res }) => {
     const { session, setCookies } = await loadSession(app, req);
+    if (hosted() && (session.permissions & (Permission.ViewRaceResults | Permission.PresentAwards)) === 0) {
+      sendJson(res, 403, { error: 'forbidden', message: 'Not authorized.' });
+      return;
+    }
     const dbCtx = await openSessionDatabase(session);
     if (!dbCtx) {
       sendJson(res, 503, { error: 'not-configured', message: 'Race database not configured.' });

@@ -7,7 +7,7 @@ import { rolePasswordsHosted } from '../accounts/race-access.ts';
 import { hosted } from '../db/race-db.ts';
 import type { IncomingMessage } from 'node:http';
 import type { AppContext } from '../app-context.ts';
-import { html } from '../http/html.ts';
+import { escapeHtml, html } from '../http/html.ts';
 import { loadSession, openSessionDatabase } from '../http/middleware.ts';
 import { sendHtml } from '../http/router.ts';
 import type { Router } from '../http/router.ts';
@@ -16,10 +16,13 @@ import { printablesBody } from './modern-print.ts';
 import { loadPdfkit } from '../printables/pdfkit-surface.ts';
 import { Permission } from '../session/permissions.ts';
 import { renderShell, visibleNavGroups } from '../ui/shell.ts';
+import { renderSiteShell } from '../ui/site-shell.ts';
 import { purposeToken } from '../session/mobile-checkin-token.ts';
 import { version } from '../version.ts';
 import { TypedDb } from '../db/typed-db.ts';
 import { checklist } from '../domain/checklist.ts';
+import { familyCodesOn } from '../domain/families.ts';
+import { publicPhones } from '../domain/phones.ts';
 import { readPlan } from '../domain/plan.ts';
 import type { PageContext } from './pages.ts';
 
@@ -69,8 +72,47 @@ export function registerModernPages(router: Router, app: AppContext): void {
     const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
     const organizer = (perms & Permission.SetUp) !== 0;
     const db = ctx.db;
-    const steps = organizer ? await checklist(db, ctx.settings) : [];
     const event = (await readPlan(db, ctx.settings)).event;
+    if (hosted() && currentRace() && perms === 0 && !ctx.session.account && !ctx.session.device) {
+      const signInUrl = `/account?next=${encodeURIComponent(racePath('/'))}`;
+      const familyLinks: string[] = [];
+      if (publicPhones(ctx.settings) && familyCodesOn(ctx.settings)) {
+        familyLinks.push(`<a class="dn-btn" href="${escapeHtml(racePath('/signup'))}">Follow your racer</a>`);
+      }
+      if (publicPhones(ctx.settings)) {
+        familyLinks.push(`<a class="dn-btn" href="${escapeHtml(racePath('/vote'))}">Vote for awards</a>`);
+      }
+      const privateHtml = renderSiteShell({
+        title: event,
+        subtitle: event,
+        narrow: true,
+        headerLinks: [{ label: 'Sign in', href: signInUrl }],
+      }, `<div class="dn-page-head"><h1>${escapeHtml(event)}</h1></div>
+<div class="dn-stack">
+  <div class="dn-card">
+    <h2>Race organizers &amp; crew</h2>
+    <p class="dn-muted" style="margin:0 0 16px">Sign in with your account to manage check-in, heats, awards, and results.</p>
+    <div class="dn-row">
+      <a class="dn-btn dn-btn-primary" href="${escapeHtml(signInUrl)}">Sign in</a>
+      <a class="dn-btn" href="${escapeHtml(racePath('/pair'))}">Pair a screen or timer</a>
+    </div>
+  </div>
+  <div class="dn-card">
+    <h2>Families</h2>
+    <p class="dn-muted" style="margin:0${familyLinks.length ? ' 0 16px' : ''}">To protect racers' privacy, use the private sign-up or family link shared by your race organizer.</p>
+    ${familyLinks.length ? `<div class="dn-row">${familyLinks.join('')}</div>` : ''}
+  </div>
+</div>`);
+      const headers: Record<string, string | string[]> = {
+        'content-type': 'text/html; charset=UTF-8',
+        'x-derbynext-route': 'node',
+      };
+      if (setCookies.length) headers['set-cookie'] = setCookies;
+      res.writeHead(200, headers);
+      res.end(privateHtml);
+      return;
+    }
+    const steps = organizer ? await checklist(db, ctx.settings) : [];
     const tools = html`<div class="dn-grid">
         ${groups.map((g) => html`<div class="dn-card">
           <div class="dn-nav-label" style="padding:0 0 8px;">${g.phase}</div>
@@ -269,6 +311,18 @@ export function registerModernPages(router: Router, app: AppContext): void {
     const built = await buildPageContext(app, req, url);
     if (!built) return false;
     const { ctx } = built;
+    const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+    if (hosted() && (perms & (Permission.ViewRaceResults | Permission.PresentAwards)) === 0) {
+      const denied = html`
+        <div class="dn-card" style="max-width:460px;margin:24px auto;">
+          <h1 style="margin:0 0 8px;font-size:18px;">Sign In Required</h1>
+          <p style="margin:0 0 16px;font-size:13px;color:var(--dn-muted);">Sign in to view upcoming heats.</p>
+          <a href="login" class="dn-btn dn-btn-primary">Sign In</a>
+        </div>
+      `;
+      sendHtml(res, 403, String(renderShell(ctx, { title: 'Up Next', activeNav: 'ondeck' }, denied)));
+      return;
+    }
     const body = html`
       <div id="dn-ondeck-root" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">

@@ -156,7 +156,8 @@ test('hosted readInstallation uses defaultRoles and never grants anonymous admin
     const env = readInstallation({ cwd: '/tmp', configDir: '/nonexistent-hosted-config', timezone: 'UTC' });
     const anon = env.roles.find((r) => r.name === '');
     assert.ok(anon, 'anonymous role exists');
-    assert.equal(anon.permissions, Permission.ViewRaceResults);
+    assert.equal(anon.permissions, 0);
+    assert.equal(anon.permissions & Permission.ViewRaceResults, 0);
     assert.equal(anon.permissions & Permission.CheckInRacers, 0);
     assert.equal(anon.permissions & Permission.SetUp, 0);
   } finally {

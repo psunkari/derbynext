@@ -83,8 +83,12 @@ export function visibleNavGroups(ctx: PageContext): NavGroup[] {
   const may = (p: number) => p === ANYONE || (perms & p) !== 0;
   return NAV_GROUPS.map((g) => ({
     phase: g.phase,
-    items: g.items.filter((item) => may(isHosted && item.id === 'export' ? Permission.CheckInRacers : item.permission) && (!item.hosted || isHosted))
-      .map((item) => (item.hostedLabel && isHosted ? { ...item, label: item.hostedLabel } : item)),
+    items: g.items.filter((item) => {
+      const reqPerm = isHosted && item.id === 'export' ? Permission.CheckInRacers
+        : isHosted && item.id === 'ondeck' ? Permission.ViewRaceResults
+        : item.permission;
+      return may(reqPerm) && (!item.hosted || isHosted);
+    }).map((item) => (item.hostedLabel && isHosted ? { ...item, label: item.hostedLabel } : item)),
   })).filter((g) => g.items.length > 0);
 }
 
