@@ -117,23 +117,23 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
       }
       family = joined;
     }
-    if (!isFamilyKey(family)) {
-      if (!linkOk) {
-        sendJson(ctx.res, 403, {
-          error: 'closed',
-          message: signupOpen(settings) ? 'This sign-up link has expired. Ask the organizers for a new one.' : 'Sign-up is closed.',
-        }, headers);
-        return null;
-      }
-      family = newFamilyKey();
+    const validKey = isFamilyKey(family) ? family : null;
+    const knownFamily = validKey !== null && (await familyRacers(db, validKey)).length > 0;
+    if (!knownFamily && !linkOk) {
+      sendJson(ctx.res, 403, {
+        error: 'closed',
+        message: signupOpen(settings) ? 'This sign-up link has expired. Ask the organizers for a new one.' : 'Sign-up is closed.',
+      }, headers);
+      return null;
     }
+    const familyKey = validKey ?? newFamilyKey();
     if (changing && !signupOpen(settings)) {
       sendJson(ctx.res, 403, { error: 'closed', message: 'Sign-up is closed; ask at the check-in table.' }, headers);
       return null;
     }
-    cookies.push(`${FAMILY_COOKIE}=${family}; Path=${basePath()}; Max-Age=${365 * 24 * 3600}; HttpOnly; SameSite=Lax`);
+    cookies.push(`${FAMILY_COOKIE}=${familyKey}; Path=${basePath()}; Max-Age=${365 * 24 * 3600}; HttpOnly; SameSite=Lax`);
     headers['set-cookie'] = cookies;
-    return { session, db, settings, cwd: session.cwd, family, headers };
+    return { session, db, settings, cwd: session.cwd, family: familyKey, headers };
   };
 
   const reply = async (o: Opened, extra: Record<string, unknown> = {}) => {

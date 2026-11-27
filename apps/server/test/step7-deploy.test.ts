@@ -167,6 +167,76 @@ test('hosted readInstallation uses defaultRoles and never grants anonymous admin
   }
 });
 
+test('tokens, family keys, and sessions are isolated per race', async () => {
+  const { Settings } = await import('../src/db/settings.ts');
+  const { signupToken } = await import('../src/routes/signup.ts');
+  const { mobileCheckinToken, purposeToken, validMobileCheckinToken, validPurposeToken } = await import('../src/session/mobile-checkin-token.ts');
+  const raceA = await startRaceServer('derbynext-iso-a-');
+  const raceB = await startRaceServer('derbynext-iso-b-');
+  try {
+    const setupGroups = `
+      INSERT INTO Classes (class, sortorder) VALUES ('Lions', 1);
+      INSERT INTO Ranks (rank, classid, sortorder) SELECT class, classid, sortorder FROM Classes;
+      INSERT INTO Partitions (name, rankid, sortorder) SELECT rank, rankid, sortorder FROM Ranks;
+    `;
+    await raceA.exec(setupGroups);
+    await raceB.exec(setupGroups);
+
+    const cookieA = await raceA.coordinator();
+    const cookieB = await raceB.coordinator();
+    const postAction = async (base: string, cookie: string, action: string, body: Record<string, unknown>) =>
+      await fetch(`${base.replace(/\/+$/, '')}/api/actions/${action}`, {
+        method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+
+    // Enable public phones and open signup on both races
+    assert.equal((await postAction(raceA.baseUrl, cookieA, 'phones.set', { everyone: true })).status, 200);
+    assert.equal((await postAction(raceA.baseUrl, cookieA, 'signup.open', { open: true })).status, 200);
+    assert.equal((await postAction(raceB.baseUrl, cookieB, 'phones.set', { everyone: true })).status, 200);
+    assert.equal((await postAction(raceB.baseUrl, cookieB, 'signup.open', { open: true })).status, 200);
+
+    // 1. Coordinator session cookie from Race A is rejected on Race B
+    const crossSession = await postAction(raceB.baseUrl, cookieA, 'signup.open', { open: false });
+    assert.equal(crossSession.status, 403, 'Race A coordinator cookie must not authorize Race B');
+
+    // 2. Per-race HMAC tokens (signup, mobile check-in, finish line) from Race A are invalid on Race B
+    const settingsA = await Settings.load(await raceA.db());
+    const settingsB = await Settings.load(await raceB.db());
+    const tokA = await signupToken(settingsA);
+    const mcheckinA = await mobileCheckinToken(settingsA, 60);
+    const finishA = await purposeToken(settingsA, 'finish');
+
+    assert.equal(await validPurposeToken(settingsA, 'signup', tokA), true);
+    assert.equal(await validPurposeToken(settingsB, 'signup', tokA), false, 'Race A signup token must fail on Race B');
+    assert.equal(await validMobileCheckinToken(settingsB, mcheckinA), false, 'Race A mcheckin token must fail on Race B');
+    assert.equal(await validPurposeToken(settingsB, 'finish', finishA), false, 'Race A finish token must fail on Race B');
+
+    const crossTokRes = await fetch(`${raceB.baseUrl.replace(/\/+$/, '')}/api/signup?tok=${encodeURIComponent(tokA)}`);
+    assert.equal(crossTokRes.status, 403, 'Race A signup token must be rejected by Race B /api/signup');
+
+    // 3. A family signed up on Race A cannot reuse its family key/cookie to bypass Race B's signup token
+    const signupA = await fetch(`${raceA.baseUrl.replace(/\/+$/, '')}/api/signup/racer`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tok: tokA, firstname: 'Alex', lastname: 'Rivera', group: 'Lions', carname: 'Bolt' }),
+    });
+    assert.equal(signupA.status, 200);
+    const dataA = await signupA.json() as { family: string };
+    assert.ok(dataA.family);
+
+    const crossFamilyGet = await fetch(`${raceB.baseUrl.replace(/\/+$/, '')}/api/signup?family=${encodeURIComponent(dataA.family)}`);
+    assert.equal(crossFamilyGet.status, 403, 'Race A family key must not open Race B /api/signup');
+
+    const crossFamilyPost = await fetch(`${raceB.baseUrl.replace(/\/+$/, '')}/api/signup/racer`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: `dn_family=${dataA.family}` },
+      body: JSON.stringify({ firstname: 'Spam', lastname: 'Bot', group: 'Lions', carname: '' }),
+    });
+    assert.equal(crossFamilyPost.status, 403, 'Race A dn_family cookie must not add racers on Race B without Race B token');
+  } finally {
+    await raceA.close();
+    await raceB.close();
+  }
+});
+
 const skipHosted = hosted() && postgresUrl() ? false : 'needs DERBYNEXT_HOSTED=1 and DERBYNEXT_POSTGRES';
 
 test('DERBYNEXT_REQUIRE_IAP=1 blocks /admin without IAP headers', { skip: skipHosted }, async () => {
