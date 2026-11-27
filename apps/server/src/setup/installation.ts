@@ -4,6 +4,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { hosted } from '../db/race-db.ts';
 import type { Environment, Role } from '../session/node-sessions.ts';
 import { hashPassword } from '../session/password.ts';
 import { Permission } from '../session/permissions.ts';
@@ -212,7 +213,10 @@ export function readInstallation(options: InstallationOptions): Environment {
   const native = readNativeConfig(configAt);
   let config: DerbyNextConfig;
   let configured: boolean;
-  if (native) {
+  if (hosted()) {
+    config = { version: 1, connection: null, homedir: null, roles: defaultRoles(), post_setup_role: null };
+    configured = false;
+  } else if (native) {
     config = native;
     configured = native.connection !== null && opens(native.connection, options.cwd);
   } else {

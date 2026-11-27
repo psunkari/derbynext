@@ -145,6 +145,28 @@ test('preferredUrls includes DERBYNEXT_PUBLIC_URL and race slug in hosted mode',
   }
 });
 
+test('hosted readInstallation uses defaultRoles and never grants anonymous admin (-1)', async () => {
+  const { readInstallation } = await import('../src/setup/installation.ts');
+  const { Permission } = await import('../src/session/permissions.ts');
+  const keys = ['DERBYNEXT_HOSTED', 'DERBYNEXT_POSTGRES'] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    process.env.DERBYNEXT_HOSTED = '1';
+    process.env.DERBYNEXT_POSTGRES = 'postgres://user:pass@localhost/derbynext';
+    const env = readInstallation({ cwd: '/tmp', configDir: '/nonexistent-hosted-config', timezone: 'UTC' });
+    const anon = env.roles.find((r) => r.name === '');
+    assert.ok(anon, 'anonymous role exists');
+    assert.equal(anon.permissions, Permission.ViewRaceResults);
+    assert.equal(anon.permissions & Permission.CheckInRacers, 0);
+    assert.equal(anon.permissions & Permission.SetUp, 0);
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
+});
+
 const skipHosted = hosted() && postgresUrl() ? false : 'needs DERBYNEXT_HOSTED=1 and DERBYNEXT_POSTGRES';
 
 test('DERBYNEXT_REQUIRE_IAP=1 blocks /admin without IAP headers', { skip: skipHosted }, async () => {
