@@ -23,7 +23,8 @@ export const DISPLAYS: Readonly<Record<string, Display>> = {
   'kiosks/qrcode.kiosk': qrcodeDisplay,
   'kiosks/welcome.kiosk': welcomeDisplay,
   'kiosks/flag.kiosk': flagDisplay,
-  'kiosks/derbynet.kiosk': aboutDisplay,
+  'kiosks/derbynext.kiosk': aboutDisplay,
+  'kiosks/derbynet.kiosk': aboutDisplay, // legacy DerbyNet database alias
   'kiosks/identify.kiosk': identifyDisplay,
 };
 

@@ -145,7 +145,7 @@ export function initMobileCheckinPage(): void {
       if (typeof ZXingBrowser !== 'undefined') {
         controls = await new ZXingBrowser.BrowserMultiFormatOneDReader().decodeFromStream(stream, video, (result) => {
           const text = result?.text ?? '';
-          // Racer barcodes on DerbyNet's printed cards start with PWD
+          // Racer barcodes on printed cards start with PWD
           if (!text.startsWith('PWD') || text === lastBarcode) return;
           lastBarcode = text;
           announce();

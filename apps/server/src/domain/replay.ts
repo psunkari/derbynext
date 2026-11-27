@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
 import type { RunningRound } from '../db/types.ts';
-import { jsonEncode } from '../http/derbynet-json.ts';
+import { jsonEncode } from '../http/wire-json.ts';
 
 const REPLAY_NOT_CONNECTED = 1;
 export const REPLAY_CONNECTED = 2;

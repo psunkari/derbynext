@@ -6,7 +6,7 @@
 import type { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
 import { escapeHtml } from '../http/html.ts';
-import { jsonEncode, jsonEncodeScalar } from '../http/derbynet-json.ts';
+import { jsonEncode, jsonEncodeScalar } from '../http/wire-json.ts';
 import { FULL_NAME, formatFinishTime, mangledName, ordinal } from './racing.ts';
 import { stkeyFullField, stkeyQual, stkeyRound, stkeyRoundSubgroup } from './standings.ts';
 import type { StandingsOracle } from './standings.ts';

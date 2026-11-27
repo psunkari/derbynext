@@ -1,4 +1,4 @@
-// Race settings, kept in DerbyNet's RaceInfo table as key/value text.
+// Race settings, kept in the RaceInfo table as key/value text.
 
 import { plural } from '../text/english.ts';
 import { SETTINGS_WRITE } from './typed-db.ts';
@@ -92,7 +92,7 @@ export class Settings implements SettingsSnapshot {
     return this.get(key) ?? fallback;
   }
 
-  /** On/off settings are stored as text; "" and "0" mean off, as in DerbyNet. */
+  /** On/off settings are stored as text; "" and "0" mean off. */
   boolean(key: string, fallback = false): boolean {
     const v = this.get(key);
     return v === undefined ? fallback : v !== '' && v !== '0';

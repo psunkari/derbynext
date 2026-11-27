@@ -36,7 +36,7 @@ import { registerHostedRacePages } from './pages/hosted-race-pages.ts';
 export interface ServerOptions {
   app?: AppContext;
   registry?: Registry;
-  /** Path to DerbyNet's SQLite file, if known. Used for health reporting. */
+  /** Path to the race SQLite file, if known. Used for health reporting. */
   dbPath?: string;
   /** Largest request body read into memory (photo uploads go through here). */
   maxBodyBytes?: number;

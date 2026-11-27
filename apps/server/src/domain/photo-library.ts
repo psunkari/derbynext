@@ -1,7 +1,7 @@
 // A photo repository (racer or car photos) as a library: the picture files
 // in its folder, which racers they belong to, and the changes made to it
 // (upload, assign, delete, and storing a version the browser edited). Used
-// by the photo page's JSON API and by DerbyNet's photo actions.
+// by the photo page's JSON API and photo actions.
 //
 // The server doesn't process images: browsers crop, rotate and scale on a
 // canvas and send the results (see apps/web/src/photo-work.ts). Files are

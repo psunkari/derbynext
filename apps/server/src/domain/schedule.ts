@@ -1,4 +1,4 @@
-// Typed domain logic and repository for DerbyNet heat scheduling:
+// Typed domain logic and repository for heat scheduling:
 //   - rough schedule from per-lane-count generator tables
 //   - ordered schedule (even race counts, no back-to-back runs)
 //   - simple rotation schedule
@@ -6,7 +6,7 @@
 
 import type { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
-import generatorsJson from '../derbynet/schedule-generators.json' with { type: 'json' };
+import generatorsJson from '../engine/schedule-generators.json' with { type: 'json' };
 
 type Heat = number[];
 interface SchedulerData {

@@ -3,7 +3,7 @@
 // /replay runs on the computer driving the hall's big screen. It records
 // the last few seconds from a camera (on this computer, or a phone running
 // /camera), shows a kiosk page full screen, and when a heat finishes slides
-// the slow-motion replay over it. DerbyNet's replay engine does the media
+// the slow-motion replay over it. The replay engine does the media
 // work (website/js/circular-frame-buffer.js, video-capture.js, and the
 // WebRTC signaling in viewer-/camera-signaling.js); this is its page.
 //

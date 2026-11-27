@@ -47,7 +47,7 @@ await page.evaluate(([name, pw]) => fetch('api/auth/login', {
   body: JSON.stringify({ name, password: pw }),
 }), [role, password]);
 
-const kiosks = ['now-racing', 'identify', 'welcome', 'flag', 'derbynet',
+const kiosks = ['now-racing', 'identify', 'welcome', 'flag', 'derbynext',
   'award-presentations', 'ondeck', 'results-by-racer', 'standings', 'please-check-in', 'qrcode', 'gallery'];
 const pages = ['', 'about', 'awards', 'awards-editor', 'camera', 'checkin', 'coordinator', 'export', 'family-signup', 'finish',
   'history', 'import', 'plan', 'practice',

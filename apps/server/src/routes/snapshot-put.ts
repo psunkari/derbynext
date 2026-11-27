@@ -11,7 +11,7 @@ import { currentSchema } from '../db/schema.ts';
 import { Settings } from '../db/settings.ts';
 import { TypedDb } from '../db/typed-db.ts';
 import { raceDb } from '../db/race-db.ts';
-import { runSqlScript } from '../derbynet/sql-script.ts';
+import { runSqlScript } from '../engine/sql-script.ts';
 import { Photos, RENDER_CROPPED, RENDER_ORIGINAL, type PhotoRepository } from '../domain/photos.ts';
 import { recordAction } from '../domain/racers.ts';
 import type { CallHandler, CallReply } from '../calls.ts';

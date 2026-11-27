@@ -47,7 +47,7 @@ export function registerKioskPages(router: Router, app: AppContext): void {
     const { session } = await loadSession(app, req);
     if (!session.configured) return false;
     const atHostedRace = hosted() && currentRace() !== undefined;
-    // As DerbyNet's kiosk.php: a screen may show award presentations (hosted, a paired display may already)
+    // A screen may show award presentations (hosted, a paired display may already)
     const changes: Parameters<AppContext['updateSession']>[2] = atHostedRace ? {} : { orPermissions: Permission.PresentAwards };
     const display = session.device?.kind === 'display' ? session.device : undefined;
     if (atHostedRace && !q.has('page') && !(session.permissions & Permission.PresentAwards)) {

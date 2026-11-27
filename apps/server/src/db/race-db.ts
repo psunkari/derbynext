@@ -178,7 +178,7 @@ export async function extendRaceRetention(raceId: number): Promise<boolean> {
 const SLUG_CACHE_MS = 10_000;
 
 /**
- * Makes a hosted race at /<slug>/: DerbyNet's schema and a new race's
+ * Makes a hosted race at /<slug>/: the race schema and a new race's
  * settings, with its folders (photos, videos, logs) under folder. The
  * race-file path, if given, fills it from that file instead.
  */

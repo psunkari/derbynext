@@ -43,7 +43,7 @@ export interface StaticFiles {
 
 let website: StaticFiles | undefined;
 
-/** The website folder's files (DerbyNet's pages, scripts, images and kiosk pages): from disk, or a single-file build. */
+/** The website folder's files (pages, scripts, images and kiosk pages): from disk, or a single-file build. */
 export function websiteFiles(): StaticFiles {
   website ??= diskFiles(fileURLToPath(new URL('../../../../website', import.meta.url)));
   return website;

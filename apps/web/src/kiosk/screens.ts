@@ -208,7 +208,7 @@ export const flagDisplay: Display = (root) => {
 
 export const aboutDisplay: Display = (root) => {
   centered(root, 'dk-about', logo('dk-logo'), el('div', 'dk-big-title', 'DerbyNext'),
-    el('div', 'dk-subtitle', 'Open-source Pinewood Derby race management, built on DerbyNet'),
+    el('div', 'dk-subtitle', 'Open-source Pinewood Derby race management'),
     el('div', 'dk-small', 'Download for free: github.com/search?q=derbynext'));
   return () => {};
 };

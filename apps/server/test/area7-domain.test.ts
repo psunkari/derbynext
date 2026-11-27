@@ -8,7 +8,7 @@ import { Settings } from '../src/db/settings.ts';
 import { schemaDb } from './test-db.ts';
 import { SqliteDb, TypedDb } from '../src/db/typed-db.ts';
 import { addSpeedAwards, awardsForPresentation, type SpeedAward } from '../src/domain/awards.ts';
-import { HistoryActionFormatter, HistoryOutput } from '../src/domain/derbynet-history.ts';
+import { HistoryActionFormatter, HistoryOutput } from '../src/domain/legacy-history.ts';
 import { Photos, RENDER_CROPPED, RENDER_ORIGINAL } from '../src/domain/photos.ts';
 import { setPreferences } from '../src/domain/preferences.ts';
 import { insertNewRacer } from '../src/domain/racers.ts';

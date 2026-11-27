@@ -1,4 +1,4 @@
-// Made-up racer names for sample and practice rosters (from DerbyNet).
+// Made-up racer names for sample and practice rosters.
 
 export const FAKE_NAMES: readonly string[] = [
   'Gwendolyn Moore',

@@ -1,4 +1,4 @@
-// DerbyNext's pages that replace DerbyNet's classic ones, beyond those in
+// DerbyNext's additional pages, beyond those in
 // modern.ts.
 
 import { currentRace, timeZoneNames } from '../http/race-context.ts';

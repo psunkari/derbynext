@@ -17,6 +17,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text 
 }
 
 const PAGE_LABELS: Record<string, string> = {
+  derbynext: 'About DerbyNext',
   derbynet: 'About DerbyNext',
   gallery: 'Photo Gallery',
   identify: 'Identify (shows its address)',

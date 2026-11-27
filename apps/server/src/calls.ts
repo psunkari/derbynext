@@ -1,4 +1,4 @@
-// The race's actions and queries (DerbyNet's calls, by DerbyNet's names),
+// The race's actions and queries,
 // which routes/actions-api.ts serves as
 //   POST /api/actions/<action>  and  GET /api/queries/<query>.
 

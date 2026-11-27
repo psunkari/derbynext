@@ -4,8 +4,8 @@
 import { action, field, ReplySink } from '../calls/define.ts';
 import { currentSchema, tableExists } from '../db/schema.ts';
 import type { TypedDb } from '../db/typed-db.ts';
-import { runSqlScript } from '../derbynet/sql-script.ts';
-import { jsonCompact, jsonDecode } from '../http/derbynet-json.ts';
+import { runSqlScript } from '../engine/sql-script.ts';
+import { jsonCompact, jsonDecode } from '../http/wire-json.ts';
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 

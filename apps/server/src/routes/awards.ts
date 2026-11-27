@@ -11,7 +11,7 @@ import { aggregateClasses, useSubgroups } from '../domain/groups.ts';
 import { Photos, RENDER_CROPPED } from '../domain/photos.ts';
 import { recordAction, substrBytes, toIntOrZero, trimWhitespace } from '../domain/racers.ts';
 import { FULL_NAME, mangledName } from '../domain/racing.ts';
-import { JsonFloat } from '../http/derbynet-json.ts';
+import { JsonFloat } from '../http/wire-json.ts';
 import { Permission } from '../session/permissions.ts';
 
 const BALLOTID = 1;

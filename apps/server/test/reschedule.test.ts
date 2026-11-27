@@ -12,7 +12,7 @@ import {
   updateRaceChart,
 } from '../src/domain/reschedule.ts';
 import { assignMasterHeats, scheduleOneRound } from '../src/domain/schedule.ts';
-import { jsonPretty } from '../src/http/derbynet-json.ts';
+import { jsonPretty } from '../src/http/wire-json.ts';
 
 async function openTestDb(): Promise<{ db: TypedDb; settings: Settings }> {
   return await schemaDb();

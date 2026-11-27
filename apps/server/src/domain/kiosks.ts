@@ -245,7 +245,7 @@ function kioskPagesWithPrefix(prefix: string, cwd: string, listed?: string[]): {
 }
 
 /** The kiosk displays DerbyNext has (apps/web/src/kiosk), by page name. */
-export const BUILT_IN_KIOSK_PAGES = ['award-presentations', 'derbynet', 'flag', 'gallery', 'identify', 'now-racing', 'ondeck',
+export const BUILT_IN_KIOSK_PAGES = ['award-presentations', 'derbynext', 'flag', 'gallery', 'identify', 'now-racing', 'ondeck',
   'please-check-in', 'qrcode', 'results-by-racer', 'standings', 'welcome'];
 
 /** The .kiosk pages in the website's and the config folder's kiosks folders. */

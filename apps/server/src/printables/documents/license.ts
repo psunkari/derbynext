@@ -9,7 +9,7 @@ import {
 import { RacerDocument } from './racer.ts';
 import type { Racer } from './racer.ts';
 
-/** The date an option names, or an error like the one DerbyNet showed. */
+/** The date an option names, or a validation error. */
 export function issueDate(text: unknown, timezone: string): CalendarDate {
   const d = parseDate(String(text ?? ''), timezone);
   if (!d) throw new Error(`Failed to parse time string (${String(text)})`);

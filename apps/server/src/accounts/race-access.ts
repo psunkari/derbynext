@@ -35,7 +35,7 @@ export function hostedDevices(): Devices {
  * it as signed in), and the page it opens once paired.
  */
 export const DEVICE_JOB: Record<DeviceKind, { permissions: number; role: string; page: string }> = {
-  // As DerbyNet's kiosk.php: a screen may show award presentations
+  // A screen may show award presentations
   display: { permissions: Permission.PresentAwards, role: '', page: 'kiosk' },
   timer: { permissions: Permission.TimerMessage, role: 'Timer', page: 'timer' },
   photo: { permissions: Permission.PhotoUpload, role: 'Photo', page: 'mcheckin' },

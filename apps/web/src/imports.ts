@@ -1,7 +1,7 @@
 // /import: bring a roster, awards or results in from a spreadsheet or CSV
 // file, or restore a whole race from a snapshot. Spreadsheets are read in
 // the browser (SheetJS, /js/xlsx.full.min.js); each row is sent to the race
-// as the same import action DerbyNet used, with its outcome shown beside it.
+// using the import action, with its outcome shown beside it.
 
 import { ApiError, action, byId, checkbox, clear, confirmDialog, failed, field, h, input, select, toast } from './ui.ts';
 

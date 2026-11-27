@@ -20,9 +20,9 @@ export interface Club {
   name: string;
   /** What the club calls the event */
   event: string;
-  /** What the club calls itself (DerbyNet's supergroup), e.g. Pack */
+  /** What the club calls itself (supergroup), e.g. Pack */
   unit: string;
-  /** What a group of racers is called (DerbyNet's partition), e.g. Den */
+  /** What a group of racers is called (partition), e.g. Den */
   group: string;
   groups: string[];
 }
@@ -66,7 +66,7 @@ export interface Plan {
 
 /** Design awards most derbies give, offered on the plan. */
 export const DESIGN_AWARDS = ['Best in Show', 'Most Creative', 'Best Paint Job', 'Funniest Car', 'Most Realistic', 'Best Use of Theme'];
-const DESIGN_TYPE = 1; // DerbyNet's "Design General"
+const DESIGN_TYPE = 1; // "Design General"
 
 export interface PlanState extends Plan {
   /** Whether a plan has been saved */

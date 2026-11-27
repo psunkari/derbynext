@@ -17,7 +17,7 @@ import { SQL_SCRIPTS } from '../db/sql-scripts.ts';
 import { SqliteDb, TypedDb } from '../db/typed-db.ts';
 import { hosted, hostedRaceKey, raceDb } from '../db/race-db.ts';
 import { currentRace } from '../http/race-context.ts';
-import { hasSqlScript, RACE_INFO_KEYS_FOR_SCHEMA_SCRIPT, runSqlScript, updateSchemaStatements } from '../derbynet/sql-script.ts';
+import { hasSqlScript, RACE_INFO_KEYS_FOR_SCHEMA_SCRIPT, runSqlScript, updateSchemaStatements } from '../engine/sql-script.ts';
 import { groupFormationRule, recordActionPartitionStructure } from '../domain/groups.ts';
 import { setPreferences } from '../domain/preferences.ts';
 import { recordAction } from '../domain/racers.ts';
@@ -260,7 +260,7 @@ function setupNodata(app: AppContext): CallHandler {
     }
 
     if (hostedRace) {
-      // A hosted race: set this race up (DerbyNet's schema if it has none yet, its folders);
+      // A hosted race: set this race up (its schema if it has none yet, its folders);
       // the installation's own configuration isn't touched
       const db = await raceDb(hostedRaceKey(hostedRace.slug));
       if (Number(await db.value('SELECT COUNT(*) FROM RaceInfo') ?? 0) === 0) {

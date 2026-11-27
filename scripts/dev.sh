@@ -17,9 +17,9 @@ mkdir -p "$DATA/config"
 # The browser timer's scripts and profiles, and the browser bundle.
 node scripts/generate.ts >/dev/null
 
-export DERBYNET_CONFIG_DIR="${DERBYNET_CONFIG_DIR:-$DATA/config}"
-export DERBYNET_DATA_DIR="${DERBYNET_DATA_DIR:-$DATA/races}"
-mkdir -p "$DERBYNET_DATA_DIR"
+export DERBYNEXT_CONFIG_DIR="${DERBYNEXT_CONFIG_DIR:-$DATA/config}"
+export DERBYNEXT_DATA_DIR="${DERBYNEXT_DATA_DIR:-$DATA/races}"
+mkdir -p "$DERBYNEXT_DATA_DIR"
 
 export DERBYNEXT_SESSIONS="${DERBYNEXT_SESSIONS:-$DATA/sessions.sqlite}"
 

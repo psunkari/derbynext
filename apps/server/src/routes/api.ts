@@ -11,7 +11,7 @@ import { exportAll } from '../domain/export-workbook.ts';
 import { resultsShared } from '../domain/families.ts';
 import { exportResultsCsv, exportResultsPdf } from '../domain/results-export.ts';
 import { captureLastHeatResults, getLastHeat, type LaneResult, writeHeatResults } from '../domain/heat-results.ts';
-import { HistoryActionFormatter, HistoryOutput } from '../domain/derbynet-history.ts';
+import { HistoryActionFormatter, HistoryOutput } from '../domain/legacy-history.ts';
 import { firstEventTime, recentEvents } from '../domain/race-events.ts';
 import { allKioskPages, allKiosks, allScenes, applyScene, markKioskForReload, maybeApplyRacingScene, nameKiosk, setKioskPage } from '../domain/kiosks.ts';
 import { laneBias } from '../domain/lane-bias.ts';
@@ -880,7 +880,7 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
       await applyScene(db, body.sceneid);
     } else if (typeof body.address === 'string') {
       if (typeof body.page === 'string' || (body.params !== null && typeof body.params === 'object')) {
-        // A display's settings ride along after '#', as DerbyNet keeps them
+        // A display's settings ride along after '#'
         const current = await db.value<string>('SELECT page FROM Kiosks WHERE address = :address', { address: body.address }) ?? '';
         const base = typeof body.page === 'string' ? body.page : current.replace(/^!/, '').split('#')[0];
         const params = body.params !== null && typeof body.params === 'object' && Object.keys(body.params).length > 0

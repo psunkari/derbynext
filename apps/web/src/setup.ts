@@ -212,7 +212,7 @@ export function initSetupPage(): void {
         section('Start from another race',
           h('p', null, 'A preferences file carries settings, groups and awards from one race to another, such as last year\'s.'),
           h('div.dn-toolbar', null,
-            h('a.dn-btn', { href: 'preferences', download: 'derbynet.pref' }, 'Save Preferences File'),
+            h('a.dn-btn', { href: 'preferences', download: 'derbynext.pref' }, 'Save Preferences File'),
             h('button.dn-btn', { type: 'button', onclick: () => prefsInput.click() }, 'Load Preferences File…'), prefsInput)),
         section('Back up and restore',
           h('p', null, 'Download the whole race (.zip with the SQLite database and photos) to open in local DerbyNext, or import a local race file.'),

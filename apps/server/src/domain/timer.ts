@@ -8,7 +8,7 @@ import { sep } from 'node:path';
 import { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
 import { TIMER_TEST_ROUNDID } from '../db/types.ts';
-import { JsonFloat } from '../http/derbynet-json.ts';
+import { JsonFloat } from '../http/wire-json.ts';
 import { recordAction, toIntOrZero } from './racers.ts';
 import { getRunningRound, setCurrentHeat } from './racing.ts';
 

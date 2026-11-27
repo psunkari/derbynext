@@ -4,7 +4,7 @@
 //                              multipart for files)
 //   GET  /api/queries/<name>?<parameters>
 //
-// The handlers are DerbyNet's actions and queries, by DerbyNet's names,
+// The handlers are the race actions and queries,
 // with their permission checks and history entries.
 // Replies are JSON: {"ok": true, ...values} or, with a 4xx status,
 // {"ok": false, "code": ..., "message": ..., ...values}; a few queries answer

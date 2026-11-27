@@ -1,6 +1,6 @@
 // DerbyNet's SQLite scripts (from its website/sql/sqlite/*.inc), as run by
 // database.execute and when a new database is set up; update-schema, which
-// depends on the database it runs on, is in derbynet/sql-script.ts.
+// depends on the database it runs on, is in engine/sql-script.ts.
 //
 // DerbyNext's default scenes use one screen, Main (DerbyNet's also set up
 // Aux1 and Aux2), and Check-In shows Please Check In instead of a slideshow.

@@ -1,5 +1,5 @@
 // Racing on autopilot (DerbyNext): one Start Racing button runs the whole
-// race. It uses DerbyNet's playlist ("racing order"): made from the plan's
+// race. It uses the playlist ("racing order"): made from the plan's
 // groups if there's none, each group scheduled when its turn comes (with
 // the racers checked in by then), and racing carries on into the next
 // group by itself.
@@ -60,7 +60,7 @@ export async function playlistFromPlan(db: TypedDb, settings: Settings): Promise
   return classes.length;
 }
 
-/** The racing order's entries not yet raced to the end, in order (as DerbyNet's firstPlaylistEntry, but all of them). */
+/** The racing order's entries not yet raced to the end, in order. */
 export async function unfinishedEntries(db: TypedDb): Promise<PlaylistRow[]> {
   if (!await tableExists(db, 'Playlist')) return [];
   return await db.all<PlaylistRow>(

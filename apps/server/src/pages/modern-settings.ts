@@ -20,7 +20,7 @@ export function imageSets(): string[] | null {
 
 export function registerSettingsApi(router: Router, app: AppContext): void {
   registerPageApi(router, app, '/api/settings-all', Permission.SetUp, async ({ db, settings, session }) => {
-    // As DerbyNet's settings page did: settles the Now Racing photos setting
+    // Settles the Now Racing photos setting
     const photos = await Photos.load(db, session.cwd);
     await photos.photosOnNowRacing();
     const values: Record<string, string> = {};

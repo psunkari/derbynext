@@ -9,7 +9,7 @@ import { SqliteDb, TypedDb } from '../db/typed-db.ts';
 import { raceDb } from '../db/race-db.ts';
 import { Permission } from '../session/permissions.ts';
 import { Photos, RENDER_CROPPED, RENDER_ORIGINAL, type PhotoRepository } from '../domain/photos.ts';
-import { jsonEncode, jsonEncodeScalar } from '../http/derbynet-json.ts';
+import { jsonEncode, jsonEncodeScalar } from '../http/wire-json.ts';
 import type { CallHandler, CallReply, Registry } from '../calls.ts';
 
 export const SCHEMA: [string, string[]][] = [

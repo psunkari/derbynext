@@ -30,7 +30,7 @@ export function registerFileAddresses(router: Router, app: AppContext): void {
     res.writeHead(200, {
       ...headers,
       'content-type': 'text/plain; charset=utf-8',
-      'content-disposition': 'attachment; filename="derbynet.pref"',
+      'content-disposition': 'attachment; filename="derbynext.pref"',
       'cache-control': 'private, max-age=0, must-revalidate',
     });
     res.end(await dumpPreferences(dbCtx.db, today));

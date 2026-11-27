@@ -10,7 +10,7 @@ import {
   jsonEncode,
   jsonEncodeUnescaped,
   jsonPretty,
-} from '../src/http/derbynet-json.ts';
+} from '../src/http/wire-json.ts';
 import { parseForm, replyJson } from '../src/http/wire.ts';
 import { isAllZeroes, parseHeatResults } from '../src/domain/heat-results.ts';
 

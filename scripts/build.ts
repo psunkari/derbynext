@@ -87,7 +87,7 @@ mkdirSync(dist);
 
 // 1. The worker, bundled on its own, then embedded in the server as a string.
 const workerFile = join(dist, 'reschedule-worker.cjs');
-await bundle(join(root, 'apps/server/src/derbynet/reschedule-worker.ts'), workerFile, { 'import.meta.url': 'undefined' });
+await bundle(join(root, 'apps/server/src/engine/reschedule-worker.ts'), workerFile, { 'import.meta.url': 'undefined' });
 const workerSource = readFileSync(workerFile, 'utf8');
 
 // 2. The server, with the worker source defined as a constant. import.meta.url

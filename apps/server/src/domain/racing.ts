@@ -5,7 +5,7 @@ import { autopilotOn, startAutopilot } from './autopilot.ts';
 import type { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
 import { TIMER_TEST_ROUNDID, type RunningRound } from '../db/types.ts';
-import { JsonFloat } from '../http/derbynet-json.ts';
+import { JsonFloat } from '../http/wire-json.ts';
 import { activatePlaylistEntry, NO_JSON, performPlaylistAfterRound } from './playlist.ts';
 import type { JsonSink, PlaylistHooks, PlaylistRow } from './playlist.ts';
 import { useGroups, useSubgroups } from './groups.ts';
@@ -29,7 +29,7 @@ export interface RacingContext {
   replay: ReplayHooks;
   /**
    * json_out()/json_failure(): the reply being built. Absent for timer
-   * messages, whose replies don't carry these (as in DerbyNet).
+   * messages, whose replies don't carry these.
    */
   json?: JsonSink;
 }

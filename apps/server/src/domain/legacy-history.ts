@@ -8,7 +8,7 @@
 // later lines use the new names (DerbyNet's own page lost them).
 
 import { escapeHtml } from '../http/html.ts';
-import { jsonDecode, jsonEncode, jsonFormat, JsonFloat } from '../http/derbynet-json.ts';
+import { jsonDecode, jsonEncode, jsonFormat, JsonFloat } from '../http/wire-json.ts';
 
 type Value = unknown;
 type Entry = Record<string, Value>;

@@ -1,4 +1,4 @@
-// What each role may do: bit flags, as stored in sessions and DerbyNet's roles.
+// What each role may do: bit flags stored in sessions and roles.
 
 export const Permission = {
   ViewRaceResults: 1,

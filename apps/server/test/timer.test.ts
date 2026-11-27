@@ -31,7 +31,7 @@ import {
   timerTestStart,
   timerTestUpdateLaneMask,
 } from '../src/domain/timer.ts';
-import { jsonPretty, JsonFloat } from '../src/http/derbynet-json.ts';
+import { jsonPretty, JsonFloat } from '../src/http/wire-json.ts';
 import { timerMessageHandler } from '../src/routes/timer-message.ts';
 import { SessionStore } from '../src/session/store.ts';
 

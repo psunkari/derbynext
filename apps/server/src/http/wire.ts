@@ -1,6 +1,6 @@
 // What calls receive and send: a form body's fields, and a reply's values as JSON.
 
-import { EmptyObject, JsonFloat } from './derbynet-json.ts';
+import { EmptyObject, JsonFloat } from './wire-json.ts';
 
 /** A form-urlencoded body's fields (the last of a repeated name wins). */
 export function parseForm(body: string): Map<string, string> {

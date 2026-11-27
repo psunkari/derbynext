@@ -12,7 +12,7 @@ export interface Version {
   /** Commits on HEAD. */
   revision: number;
   commit: string;
-  /** e.g. "November 16 2026" (the format DerbyNet's Ant build used). */
+  /** e.g. "November 16 2026". */
   date: string;
 }
 

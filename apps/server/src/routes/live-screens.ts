@@ -30,7 +30,7 @@ import {
 import { jsonReplay } from '../domain/replay.ts';
 import { jsonCurrentReschedule, jsonSchedule } from '../domain/schedule.ts';
 import { jsonTimerState, TimerState, timerTestRecordedResults } from '../domain/timer.ts';
-import { JsonFloat } from '../http/derbynet-json.ts';
+import { JsonFloat } from '../http/wire-json.ts';
 import { Permission } from '../session/permissions.ts';
 
 /** Current schema, and the Playlist table created on first use. */

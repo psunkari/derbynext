@@ -26,7 +26,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---- a fresh DerbyNext ----
 const data = mkdtempSync(join(tmpdir(), 'derbynext-browser-timer-'));
 const server = spawn(node[0], [...node.slice(1), join(root, 'apps/server/src/main.ts')], {
-  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DERBYNET_DATA_DIR: data, DERBYNET_CONFIG_DIR: join(data, 'config'),
+  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DERBYNEXT_DATA_DIR: data, DERBYNEXT_CONFIG_DIR: join(data, 'config'),
     DERBYNEXT_FIRST_RUN: '1', DERBYNEXT_TIMER_COMMAND: '' },
   stdio: ['ignore', 'ignore', 'inherit'],
 });

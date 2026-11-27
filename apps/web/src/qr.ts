@@ -1,4 +1,4 @@
-// QR codes on any page or screen: loads DerbyNet's qrcode.min.js on first use.
+// QR codes on any page or screen: loads qrcode.min.js on first use.
 
 declare const QRCode: new (el: HTMLElement, opts: { text: string; width: number; height: number }) => unknown;
 

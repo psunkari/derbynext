@@ -3,14 +3,14 @@
 // Environment:
 //   PORT                    port to listen on (default 8000)
 //   HOST                    address to bind (default 0.0.0.0, so phones and kiosks on the venue Wi-Fi can connect)
-//   DERBYNEXT_DB            optional path to DerbyNet's SQLite file, shown on /_derbynext/health
+//   DERBYNEXT_DB            optional path to the race SQLite file, shown on /_derbynext/health
 //   DERBYNEXT_WEBSITE       folder of browser files to serve (default: the repository's
 //                           website folder; a single-file build carries its own)
 //   DERBYNEXT_SESSIONS      SQLite file for login sessions (default: <configDir>/sessions.sqlite)
 //   DERBYNEXT_TIMEZONE      time zone for dates (default: this computer's)
 //   DERBYNEXT_FIRST_RUN=1   if no race is set up yet, make one before starting
-//                           (in DERBYNET_DATA_DIR, default ~/DerbyNext; config in
-//                           DERBYNET_CONFIG_DIR, default ~/DerbyNext/config)
+//                           (in DERBYNEXT_DATA_DIR, default ~/DerbyNext; config in
+//                           DERBYNEXT_CONFIG_DIR, default ~/DerbyNext/config)
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -37,8 +37,8 @@ const dbPath = process.env.DERBYNEXT_DB || undefined;
 const log = (line: string) => console.error(line);
 
 const home = join(homedir(), 'DerbyNext');
-const configDir = process.env.DERBYNET_CONFIG_DIR ?? join(home, 'config');
-const dataDir = process.env.DERBYNET_DATA_DIR ?? home;
+const configDir = process.env.DERBYNEXT_CONFIG_DIR ?? process.env.DERBYNET_CONFIG_DIR ?? join(home, 'config');
+const dataDir = process.env.DERBYNEXT_DATA_DIR ?? process.env.DERBYNET_DATA_DIR ?? home;
 if (process.env.DERBYNEXT_FIRST_RUN !== '0') {
   const race = ensureRace({ configDir, dataDir });
   if (race.created && race.reused) {

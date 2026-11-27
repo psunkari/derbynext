@@ -22,7 +22,7 @@ export interface CallAdapterOptions {
   acceptsFiles?: boolean;
 }
 
-/** A reply's top-level values, each as DerbyNet gave it. */
+/** A reply's top-level values. */
 export function replyValues(values: Record<string, unknown> | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(values ?? {})) out[k] = replyJson(v);

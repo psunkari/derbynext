@@ -43,7 +43,7 @@ export interface ModernPageSpec {
   /** A full-screen page with no navigation (kiosks, cameras, ballots). */
   bare?: boolean;
   dark?: boolean;
-  /** Classic scripts to run before the page's own (e.g. DerbyNet's timer engine). */
+  /** Scripts to run before the page's own (e.g. the timer engine). */
   scripts?: string[];
   /** Permissions to grant this browser before checking, e.g. for a valid token in the URL. */
   grant?: (url: URL, settings: Settings) => number | Promise<number>;

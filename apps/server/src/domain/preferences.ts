@@ -246,7 +246,7 @@ export async function setPreferences(db: TypedDb, content: string): Promise<Pref
   return { ok: true };
 }
 
-/** Writes groups and subgroups compactly (SIMPLE GROUP / SIMPLE SUBGROUP when nothing's inside), as DerbyNet did. */
+/** Writes groups and subgroups compactly (SIMPLE GROUP / SIMPLE SUBGROUP when nothing's inside). */
 class PreferenceWriter {
   #out = '';
   #group = '';

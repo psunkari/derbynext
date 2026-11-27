@@ -13,9 +13,9 @@ import { makeRaceFolder } from '../routes/setup.ts';
 import { CONFIG_FILENAME, DATABASE_FILENAME, defaultRoles, writeDerbyNextConfig } from './installation.ts';
 
 export interface FirstRunOptions {
-  /** Config folder (DERBYNET_CONFIG_DIR). */
+  /** Config folder (DERBYNEXT_CONFIG_DIR). */
   configDir: string;
-  /** Where races' folders go (DERBYNET_DATA_DIR). */
+  /** Where races' folders go (DERBYNEXT_DATA_DIR). */
   dataDir: string;
   /** The new race's folder name. */
   name?: string;

@@ -7,8 +7,8 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { Environment, Role } from '../session/node-sessions.ts';
 import { hashPassword } from '../session/password.ts';
 import { Permission } from '../session/permissions.ts';
-import { entry, readConfigScript } from './derbynet-config.ts';
-import type { ConfigScript, ConfigValue } from './derbynet-config.ts';
+import { entry, readConfigScript } from './legacy-config.ts';
+import type { ConfigScript, ConfigValue } from './legacy-config.ts';
 
 export const CONFIG_FILENAME = 'derbynext.json';
 
@@ -42,9 +42,9 @@ export interface DerbyNextConfig {
 export interface InstallationOptions {
   /** The website folder; relative config and photo paths are relative to it. */
   cwd: string;
-  /** DERBYNET_CONFIG_DIR as set, or undefined for DerbyNet's "local". */
+  /** DERBYNEXT_CONFIG_DIR as set, or undefined for the default local config folder. */
   configDir?: string;
-  /** DERBYNET_DATA_DIR as set, if it is. */
+  /** DERBYNEXT_DATA_DIR as set, if it is. */
   dataDir?: string;
   timezone: string;
 }

@@ -4,7 +4,7 @@
 //
 // DerbyNet's own log (ActionHistory, the raw requests) is still written, so
 // DerbyNet can read the race; races that began in DerbyNet show their earlier
-// history from it (domain/derbynet-history.ts).
+// history from it (domain/legacy-history.ts).
 
 import { sqlDateTime, type TypedDb } from '../db/typed-db.ts';
 

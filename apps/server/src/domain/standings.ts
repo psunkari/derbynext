@@ -1,4 +1,4 @@
-// DerbyNet's standings engine, typed against TypedDb + Settings.
+// Standings engine, typed against TypedDb + Settings.
 //
 // Every racer's result in every round is summarized and ranked (one SQL
 // query), then each result is placed on "ladders": standings within the

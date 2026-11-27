@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { replyFor } from '../src/http/call-adapter.ts';
-import { JsonFloat } from '../src/http/derbynet-json.ts';
+import { JsonFloat } from '../src/http/wire-json.ts';
 import { Router, sendJson } from '../src/http/router.ts';
 import { fail, ok } from '../src/http/typed-handler.ts';
 

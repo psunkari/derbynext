@@ -7,7 +7,7 @@
 import { Worker } from 'node:worker_threads';
 import type { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
-import { jsonEncode, JsonFloat } from '../http/derbynet-json.ts';
+import { jsonEncode, JsonFloat } from '../http/wire-json.ts';
 import { toIntOrZero } from './racers.ts';
 import { countOneBits, departedRacerIds } from './schedule.ts';
 
@@ -606,7 +606,7 @@ export function injectInWorker(
     const worker =
       typeof DERBYNEXT_RESCHEDULE_WORKER === 'string'
         ? new Worker(DERBYNEXT_RESCHEDULE_WORKER, { eval: true, workerData })
-        : new Worker(new URL('../derbynet/reschedule-worker.ts', import.meta.url), { workerData });
+        : new Worker(new URL('../engine/reschedule-worker.ts', import.meta.url), { workerData });
     worker.once('message', (msg: { state: Record<string, unknown>; attempted: RacerId[] }) => {
       const adjuster = ScheduleAdjuster.fromState(msg.state);
       adjuster._db = adj._db;

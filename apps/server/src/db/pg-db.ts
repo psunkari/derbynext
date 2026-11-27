@@ -373,7 +373,7 @@ export class PgDb extends TypedDb {
   }
 
   async exec(sql: string): Promise<void> {
-    // DerbyNext's exec() runs one statement (DerbyNet's scripts are lists of them)
+    // exec() runs one statement; SQL scripts are lists of them
     await this.run(sql);
   }
 

@@ -10,7 +10,7 @@
 // fake as the timer's "serial port" (DERBYNEXT_TIMER_COMMAND); the fake's own
 // options are listed by `node timer/testing/fake-fasttrack-q.ts --help`, and
 // --log defaults to fake-timer.log here. Everything else is as `npm start`
-// (PORT, DERBYNET_DATA_DIR, ...). Stop with Ctrl-C.
+// (PORT, DERBYNEXT_DATA_DIR, ...). Stop with Ctrl-C.
 
 import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';

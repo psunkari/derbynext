@@ -28,7 +28,7 @@ const SCRATCH = 'derby_ddl_scratch';
 const LAYOUT = 'races(race_id, slug, path_key, created, status, name, club, race_date, expected_racers, note, requested_by, decided, decision_note, time_zone, max_racers, max_media_mb, retention_extended_at, retention_warned_at, retention_cleaned_at); admin_log, admin_grants; media; accounts, sign_in_links, account_sessions, race_roles, invites, devices, device_pairings, sessions v9';
 const RACE = "current_setting('derby.race_id', true)::bigint";
 
-/** Every table a race has: DerbyNet's schema and the tables DerbyNext adds when first needed. */
+/** Every table a race has: the core schema and the tables added when first needed. */
 export function raceTableStatements(): string[] {
   return [...SQL_SCRIPTS.schema!, RACE_EVENTS_TABLE_SQL, FAMILIES_TABLE_SQL]
     .filter((sql) => /^\s*CREATE\s+(TABLE|(UNIQUE\s+)?INDEX)\b/i.test(sql));

@@ -32,7 +32,7 @@ export interface SiteConfig {
   roles: { name: string; interactive: boolean }[];
   /** The configuration folder (database settings, roles, settings.lock). */
   configDir: string;
-  /** The same folder as configured (DerbyNet prints it this way in a few places). */
+  /** The same folder as configured. */
   configDirAsGiven: string;
   /** This race's own folder, if one is set (false counts as set). */
   homedir: string | false | null;
@@ -40,7 +40,7 @@ export interface SiteConfig {
   timezone: string;
   /** The database's PDO connection string, e.g. "sqlite:/path/race.sqlite". */
   connection: string | null;
-  /** Where new races' folders go (DERBYNET_DATA_DIR); "" when unset. */
+  /** Where new races' folders go (DERBYNEXT_DATA_DIR); "" when unset. */
   defaultDatabaseDirectory: string;
 }
 

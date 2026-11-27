@@ -2,7 +2,7 @@
 
 import { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
-import { JsonFloat } from '../http/derbynet-json.ts';
+import { JsonFloat } from '../http/wire-json.ts';
 import { addSpeedAwards, allAwards, type SpeedAward } from './awards.ts';
 import { useGroups, useSubgroups } from './groups.ts';
 import { FIRST_NAME_LAST_INITIAL, FULL_NAME, mangledName, ordinal } from './racing.ts';

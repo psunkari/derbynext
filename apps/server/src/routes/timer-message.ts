@@ -305,7 +305,7 @@ export function timerMessageHandler(app: AppContext, log: (line: string) => void
     // Timer software is talking to us (the simulated timer steps aside)
     noteRealTimerContact();
 
-    // Every timer message but heartbeats goes in the race log (as DerbyNet did).
+    // Every timer message but heartbeats goes in the race log.
     if (P('message') !== 'HEARTBEAT') {
       const args: Record<string, string> = {};
       for (const [k, v] of post) args[k] = k === 'password' ? '...' : v;
