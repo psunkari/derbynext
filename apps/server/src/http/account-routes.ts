@@ -12,11 +12,13 @@
 //   GET  /account/new-race           the form to ask for a race; POST makes it, pending, and goes to it
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ACCOUNT_COOKIE, ACCOUNT_IDLE_MS, type Accounts, isEmail, ROLE_NAME, safeNext } from '../accounts/accounts.ts';
+import { ACCOUNT_COOKIE, ACCOUNT_IDLE_MS, type Account, type Accounts, isEmail, ROLE_NAME, safeNext } from '../accounts/accounts.ts';
 import { timeZoneNames } from './race-context.ts';
 import { checkRequest, RaceRequests, type RaceRequest, REFUSALS } from '../accounts/race-requests.ts';
 import { authorizationUrl, googleConfig, identityFromCode, newState } from '../accounts/google.ts';
+import { isSiteAdmin } from '../accounts/site-admin.ts';
 import { cookieValue } from '../session/node-sessions.ts';
+import { renderSiteShell } from '../ui/site-shell.ts';
 import { escapeHtml } from './html.ts';
 import { clientIp, rateLimiter, sendRateLimited } from './rate-limit.ts';
 import { sendHtml } from './router.ts';
@@ -45,13 +47,16 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
   return new URLSearchParams(body);
 }
 
-function page(title: string, body: string): string {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} — DerbyNext</title><link rel="stylesheet" href="/css/derbynext.css"></head>
-<body class="dn-account"><main class="dn-main" style="max-width:32rem;margin:2rem auto;padding:0 1rem">
-<h1>${escapeHtml(title)}</h1>
-${body}
-</main></body></html>\n`;
+function page(title: string, body: string, account?: Account | null): string {
+  const headerLinks: { label: string; href: string }[] = [];
+  if (account && isSiteAdmin(account)) headerLinks.push({ label: 'Site Admin', href: '/admin' });
+  if (account) headerLinks.push({ label: 'Your account', href: '/account' });
+  return renderSiteShell({
+    title,
+    subtitle: 'Account',
+    narrow: true,
+    headerLinks,
+  }, `<div class="dn-page-head"><h1>${escapeHtml(title)}</h1></div>${body}`);
 }
 
 function redirect(res: ServerResponse, location: string, cookies: string[] = []): void {
@@ -69,22 +74,36 @@ const STATUS_NOTE = { pending: ' (waiting for approval)', approved: '', declined
 
 function newRaceForm(r: Partial<RaceRequest>, problem = ''): string {
   const v = (x: unknown) => escapeHtml(x === undefined || x === null ? '' : String(x));
-  return `${problem ? `<p role="alert"><strong>${escapeHtml(problem)}</strong></p>` : ''}
-<p>Tell us about your race. The site's organizer approves each race, usually within a day; until then you and the people you invite
-can plan it, but families can't sign up and nobody else can see it.</p>
-<form method="post" action="/account/new-race">
-  <p><label>Race name <input name="name" required maxlength="120" value="${v(r.name)}" placeholder="Pack 153 Pinewood Derby 2027"></label></p>
-  <p><label>Club <input name="club" maxlength="120" value="${v(r.club)}" placeholder="Cub Scout Pack 153, Springfield"></label></p>
-  <p><label>Race date <input type="date" name="date" required value="${v(r.date)}"></label></p>
-  <p><label>Address <span>/</span><input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" maxlength="40" value="${v(r.slug)}" placeholder="pack153-2027"></label>
-    <br><small>Lower-case letters, digits and dashes. Families will open this address.</small></p>
-  <p><label>Time zone <select name="time_zone" id="dn-time-zone" required>${timeZoneNames().map((z) =>
-    `<option value="${escapeHtml(z)}"${z === (r.timeZone || DEFAULT_ZONE) ? ' selected' : ''}>${escapeHtml(z.replace(/_/g, ' '))}</option>`).join('')}</select></label>
-    <br><small>Check-in times, the race log and heat times are in this time zone.</small></p>
-  <p><label>Racers you expect <input type="number" name="racers" min="1" max="1000" value="${v(r.expectedRacers)}"></label></p>
-  <p><label>A note for the site's organizer (who you are, anything we should know)<br><textarea name="note" rows="3" maxlength="1000">${v(r.note)}</textarea></label></p>
-  <button type="submit">Ask for this race</button>
-</form>
+  return `<div class="dn-stack">
+${problem ? `<div class="dn-alert err" role="alert"><strong>${escapeHtml(problem)}</strong></div>` : ''}
+<div class="dn-card">
+  <p class="dn-muted" style="margin:0 0 16px">Tell us about your race. The site's organizer approves each race, usually within a day; until then you and the people you invite can plan it, but families can't sign up and nobody else can see it.</p>
+  <form method="post" action="/account/new-race" class="dn-stack">
+    <label class="dn-field"><span>Race name</span><input class="dn-input" name="name" required maxlength="120" value="${v(r.name)}" placeholder="Pack 153 Pinewood Derby 2027"></label>
+    <label class="dn-field"><span>Club</span><input class="dn-input" name="club" maxlength="120" value="${v(r.club)}" placeholder="Cub Scout Pack 153, Springfield"></label>
+    <div class="dn-form-row">
+      <label class="dn-field"><span>Race date</span><input class="dn-input" type="date" name="date" required value="${v(r.date)}"></label>
+      <label class="dn-field"><span>Racers you expect</span><input class="dn-input" type="number" name="racers" min="1" max="1000" value="${v(r.expectedRacers)}" placeholder="60"></label>
+    </div>
+    <label class="dn-field"><span>Address</span>
+      <div class="dn-slug-wrap"><span class="dn-slug-prefix">/</span><input class="dn-input" name="slug" required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" maxlength="40" value="${v(r.slug)}" placeholder="pack153-2027"></div>
+      <small>Lower-case letters, digits and dashes. Families will open this address.</small>
+    </label>
+    <label class="dn-field"><span>Time zone</span>
+      <select class="dn-select" name="time_zone" id="dn-time-zone" required>${timeZoneNames().map((z) =>
+        `<option value="${escapeHtml(z)}"${z === (r.timeZone || DEFAULT_ZONE) ? ' selected' : ''}>${escapeHtml(z.replace(/_/g, ' '))}</option>`).join('')}</select>
+      <small>Check-in times, the race log and heat times are in this time zone.</small>
+    </label>
+    <label class="dn-field"><span>A note for the site's organizer (who you are, anything we should know)</span>
+      <textarea class="dn-textarea" name="note" rows="3" maxlength="1000">${v(r.note)}</textarea>
+    </label>
+    <div class="dn-row">
+      <button class="dn-btn dn-btn-primary" type="submit">Ask for this race</button>
+      <a class="dn-btn" href="/account">Cancel</a>
+    </div>
+  </form>
+</div>
+</div>
 ${r.timeZone ? '' : `<script>(function () {
   // This browser's time zone, if the list has it
   try {
@@ -107,14 +126,16 @@ export async function accountRoutes(req: IncomingMessage, res: ServerResponse, a
     const account = await accounts.sessionAccount(token);
     const next = safeNext(url.searchParams.get('next'));
     if (!account) {
-      sendHtml(res, 200, page('Sign in', `
-<p>Sign in to run a race, or to help run one.</p>
-<form method="post" action="/account/link">
-  <input type="hidden" name="next" value="${escapeHtml(next)}">
-  <label>Email <input type="email" name="email" required autocomplete="email"></label>
-  <button type="submit">Email me a sign-in link</button>
-</form>
-${google ? `<p><a href="/account/google?next=${encodeURIComponent(next)}">Sign in with Google</a></p>` : ''}`));
+      sendHtml(res, 200, page('Sign in', `<div class="dn-card">
+  <p class="dn-muted" style="margin:0 0 16px">Sign in to run a race, or to help run one.</p>
+  <form method="post" action="/account/link" class="dn-stack-sm">
+    <input type="hidden" name="next" value="${escapeHtml(next)}">
+    <label class="dn-field"><span>Email</span><input class="dn-input" type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
+    <button class="dn-btn dn-btn-primary" type="submit" style="width:100%">Email me a sign-in link</button>
+  </form>
+  ${google ? `<div class="dn-divider">or</div>
+  <a class="dn-btn" href="/account/google?next=${encodeURIComponent(next)}" style="width:100%">Sign in with Google</a>` : ''}
+</div>`));
       return true;
     }
     if (next !== '/account') {
@@ -123,14 +144,29 @@ ${google ? `<p><a href="/account/google?next=${encodeURIComponent(next)}">Sign i
     }
     const races = await accounts.racesOf(account);
     const roleName = { owner: 'Owner', coordinator: 'Coordinator', crew: 'Crew' } as const;
-    sendHtml(res, 200, page('Your account', `
-<p>Signed in as <strong>${escapeHtml(account.name || account.email)}</strong>${account.name ? ` (${escapeHtml(account.email)})` : ''}.</p>
-<h2>Your races</h2>
-${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">${escapeHtml(r.slug)}</a> — ${roleName[r.role]}${STATUS_NOTE[r.status]}</li>`).join('')}</ul>`
-    : '<p>You have no role at a race yet. A race\'s organizer can invite you.</p>'}
-<p><a href="/account/new-race">Ask for a new race</a></p>
-<form method="post" action="/account/signout"><button type="submit">Sign out</button></form>
-<form method="post" action="/account/signout-all"><button type="submit">Sign out on every device</button></form>`));
+    sendHtml(res, 200, page('Your account', `<div class="dn-stack">
+  <div class="dn-card">
+    <p style="margin:0">Signed in as <strong>${escapeHtml(account.name || account.email)}</strong>${account.name ? ` <span class="dn-muted">(${escapeHtml(account.email)})</span>` : ''}.</p>
+  </div>
+  <div class="dn-card">
+    <div class="dn-row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0">Your races</h2>
+      <a class="dn-btn dn-btn-primary dn-btn-sm" href="/account/new-race">Ask for a new race</a>
+    </div>
+    ${races.length ? `<div style="margin:0 -16px -16px;border-top:1px solid var(--dn-border)">${races.map((r) => `<div class="dn-racer-row">
+      <span><a class="dn-link" href="/${escapeHtml(r.slug)}/">${escapeHtml(r.slug)}</a> — ${roleName[r.role]}${STATUS_NOTE[r.status]}</span>
+      <a class="dn-btn dn-btn-sm" href="/${escapeHtml(r.slug)}/">Open</a>
+    </div>`).join('')}</div>`
+      : '<p class="dn-muted" style="margin:0">You have no role at a race yet. A race\'s organizer can invite you, or you can ask for a new race.</p>'}
+  </div>
+  <div class="dn-card">
+    <h2>Sign out</h2>
+    <div class="dn-row">
+      <form method="post" action="/account/signout"><button class="dn-btn" type="submit">Sign out</button></form>
+      <form method="post" action="/account/signout-all"><button class="dn-btn" type="submit">Sign out on every device</button></form>
+    </div>
+  </div>
+</div>`, account));
     return true;
   }
 
@@ -140,13 +176,13 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
     const form = await readForm(req);
     const email = (form.get('email') ?? '').trim();
     if (!isEmail(email)) {
-      sendHtml(res, 400, page('Sign in', '<p>That doesn\'t look like an email address. <a href="/account">Try again</a>.</p>'));
+      sendHtml(res, 400, page('Sign in', '<div class="dn-alert err" role="alert">That doesn\'t look like an email address. <a class="dn-link" href="/account">Try again</a>.</div>'));
       return true;
     }
     const emailLimit = rateLimiter.allow('account-link-email', email.toLowerCase(), 10, 15 * 60_000);
     if (!emailLimit.ok) { sendRateLimited(res, emailLimit.retryAfterSec); return true; }
     await accounts.sendSignInLink(email, siteOrigin(req), form.get('next') ?? '');
-    sendHtml(res, 200, page('Check your email', `<p>If ${escapeHtml(email)} can receive email, a sign-in link is on its way. It works once, for 15 minutes.</p>`));
+    sendHtml(res, 200, page('Check your email', `<div class="dn-card"><p style="margin:0">If <strong>${escapeHtml(email)}</strong> can receive email, a sign-in link is on its way. It works once, for 15 minutes.</p></div>`));
     return true;
   }
 
@@ -154,22 +190,23 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
     const linkToken = url.searchParams.get('token') ?? '';
     const link = await accounts.peekSignInLink(linkToken);
     if (!link) {
-      sendHtml(res, 410, page('Sign in', '<p>This sign-in link has been used or has expired. <a href="/account">Ask for a new one</a>.</p>'));
+      sendHtml(res, 410, page('Sign in', '<div class="dn-alert err">This sign-in link has been used or has expired. <a class="dn-link" href="/account">Ask for a new one</a>.</div>'));
       return true;
     }
-    sendHtml(res, 200, page('Sign in', `
-<form method="post" action="/account/signin">
-  <input type="hidden" name="token" value="${escapeHtml(linkToken)}">
-  <p>Sign in as <strong>${escapeHtml(link.email)}</strong>?</p>
-  <button type="submit">Sign in</button>
-</form>`));
+    sendHtml(res, 200, page('Sign in', `<div class="dn-card">
+  <form method="post" action="/account/signin" class="dn-stack-sm">
+    <input type="hidden" name="token" value="${escapeHtml(linkToken)}">
+    <p style="margin:0">Sign in as <strong>${escapeHtml(link.email)}</strong>?</p>
+    <div><button class="dn-btn dn-btn-primary" type="submit">Sign in</button></div>
+  </form>
+</div>`));
     return true;
   }
 
   if (path === '/account/signin' && method === 'POST') {
     const used = await accounts.useSignInLink((await readForm(req)).get('token') ?? '');
     if (!used) {
-      sendHtml(res, 410, page('Sign in', '<p>This sign-in link has been used or has expired. <a href="/account">Ask for a new one</a>.</p>'));
+      sendHtml(res, 410, page('Sign in', '<div class="dn-alert err">This sign-in link has been used or has expired. <a class="dn-link" href="/account">Ask for a new one</a>.</div>'));
       return true;
     }
     redirect(res, used.next, [accountCookie(req, await accounts.startSession(used.account))]);
@@ -178,7 +215,7 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
 
   if (path === '/account/google' && method === 'GET') {
     if (!google) {
-      sendHtml(res, 404, page('Sign in', '<p>Signing in with Google isn\'t set up here.</p>'));
+      sendHtml(res, 404, page('Sign in', '<div class="dn-card"><p style="margin:0">Signing in with Google isn\'t set up here.</p></div>'));
       return true;
     }
     const state = newState();
@@ -198,7 +235,7 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
     const code = url.searchParams.get('code');
     if (!google || !state || !nonce || url.searchParams.get('state') !== state || !code) {
       res.writeHead(400, { 'set-cookie': forget, 'content-type': 'text/html; charset=utf-8' });
-      res.end(page('Sign in', '<p>That sign-in didn\'t come back as expected. <a href="/account">Try again</a>.</p>'));
+      res.end(page('Sign in', '<div class="dn-alert err">That sign-in didn\'t come back as expected. <a class="dn-link" href="/account">Try again</a>.</div>'));
       return true;
     }
     try {
@@ -207,7 +244,7 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
       redirect(res, safeNext(Buffer.from(next64 ?? '', 'base64url').toString('utf8')), [forget, accountCookie(req, await accounts.startSession(account))]);
     } catch (err) {
       res.writeHead(400, { 'set-cookie': forget, 'content-type': 'text/html; charset=utf-8' });
-      res.end(page('Sign in', `<p>Google sign-in failed: ${escapeHtml((err as Error).message)}. <a href="/account">Try again</a>.</p>`));
+      res.end(page('Sign in', `<div class="dn-alert err">Google sign-in failed: ${escapeHtml((err as Error).message)}. <a class="dn-link" href="/account">Try again</a>.</div>`));
     }
     return true;
   }
@@ -222,8 +259,8 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
     const waiting = await requests.pendingOf(account);
     if (method === 'GET') {
       sendHtml(res, 200, page('Ask for a race', waiting
-        ? `<p>${REFUSALS.pending} <a href="/${escapeHtml(waiting)}/">Your race waiting for approval</a>.</p>`
-        : newRaceForm({})));
+        ? `<div class="dn-card"><p style="margin:0">${REFUSALS.pending} <a class="dn-link" href="/${escapeHtml(waiting)}/">Your race waiting for approval</a>.</p></div>`
+        : newRaceForm({}), account));
       return true;
     }
     const reqLimit = rateLimiter.allow('new-race', String(account.id), 30, 60 * 60_000);
@@ -234,7 +271,7 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
       slug: (form.get('slug') ?? '').trim().toLowerCase(), name: (form.get('name') ?? '').trim(), club: (form.get('club') ?? '').trim().slice(0, 120),
       date: (form.get('date') ?? '').trim(), timeZone: (form.get('time_zone') ?? '').trim(), expectedRacers: racers === '' ? null : Number(racers), note: (form.get('note') ?? '').trim().slice(0, 1000),
     };
-    const refuse = (message: string) => sendHtml(res, 400, page('Ask for a race', newRaceForm(request, message)));
+    const refuse = (message: string) => sendHtml(res, 400, page('Ask for a race', newRaceForm(request, message), account));
     const wrong = checkRequest(request);
     if (wrong) return refuse(REFUSALS[wrong]), true;
     if (!newRaceSettings) return refuse('Races can\'t be made here.'), true;
@@ -250,20 +287,22 @@ ${races.length ? `<ul>${races.map((r) => `<li><a href="/${escapeHtml(r.slug)}/">
     const inviteToken = url.searchParams.get('token') ?? '';
     const invite = await accounts.peekInvite(inviteToken);
     if (!invite) {
-      sendHtml(res, 410, page('Invite', '<p>This invite has been used or has expired. Ask the race\'s organizer to send a new one.</p>'));
+      sendHtml(res, 410, page('Invite', '<div class="dn-alert err">This invite has been used or has expired. Ask the race\'s organizer to send a new one.</div>'));
       return true;
     }
     const account = await accounts.sessionAccount(token);
     const here = `/account/invite?token=${encodeURIComponent(inviteToken)}`;
-    const what = `<p>${escapeHtml(invite.invitedBy || 'The organizer')} invited you to be <strong>${ROLE_NAME[invite.role]}</strong> at the race <strong>${escapeHtml(invite.slug)}</strong>.</p>`;
-    sendHtml(res, 200, page('Invite', `${what}
-<form method="post" action="/account/invite">
-  <input type="hidden" name="token" value="${escapeHtml(inviteToken)}">
-  <button type="submit">${account ? `Accept as ${escapeHtml(account.email)}` : `Accept and sign in as ${escapeHtml(invite.email)}`}</button>
-</form>
-${account
-    ? `<form method="post" action="/account/signout"><p>Not you? <button type="submit">Sign out</button>, then open the invite again.</p></form>`
-    : `<p><a href="/account?next=${encodeURIComponent(here)}">Sign in with another email or with Google instead</a></p>`}`));
+    const what = `<p style="margin:0 0 16px">${escapeHtml(invite.invitedBy || 'The organizer')} invited you to be <strong>${ROLE_NAME[invite.role]}</strong> at the race <strong>${escapeHtml(invite.slug)}</strong>.</p>`;
+    sendHtml(res, 200, page('Invite', `<div class="dn-card">
+  ${what}
+  <form method="post" action="/account/invite">
+    <input type="hidden" name="token" value="${escapeHtml(inviteToken)}">
+    <button class="dn-btn dn-btn-primary" type="submit">${account ? `Accept as ${escapeHtml(account.email)}` : `Accept and sign in as ${escapeHtml(invite.email)}`}</button>
+  </form>
+  ${account
+      ? `<form method="post" action="/account/signout" style="margin-top:14px"><p class="dn-muted" style="margin:0">Not you? <button class="dn-btn dn-btn-sm" type="submit">Sign out</button>, then open the invite again.</p></form>`
+      : `<p style="margin:14px 0 0"><a class="dn-link" href="/account?next=${encodeURIComponent(here)}">Sign in with another email or with Google instead</a></p>`}
+</div>`, account));
     return true;
   }
 
@@ -275,7 +314,7 @@ ${account
     const account = signedIn ?? (invite ? await accounts.findOrCreate(invite.email) : null);
     const accepted = account ? await accounts.acceptInvite(inviteToken, account) : null;
     if (!account || !accepted) {
-      sendHtml(res, 410, page('Invite', '<p>This invite has been used or has expired. Ask the race\'s organizer to send a new one.</p>'));
+      sendHtml(res, 410, page('Invite', '<div class="dn-alert err">This invite has been used or has expired. Ask the race\'s organizer to send a new one.</div>'));
       return true;
     }
     redirect(res, `/${accepted.slug}/`, signedIn ? [] : [accountCookie(req, await accounts.startSession(account))]);
@@ -290,6 +329,6 @@ ${account
     return true;
   }
 
-  sendHtml(res, 404, page('Not Found', '<p>There is no such page.</p>'));
+  sendHtml(res, 404, page('Not Found', '<div class="dn-card"><p style="margin:0">There is no such page.</p></div>'));
   return true;
 }
