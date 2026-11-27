@@ -38,6 +38,6 @@ gcloud run jobs deploy "${SERVICE}-retention" \
   --region "${REGION}" \
   --set-cloudsql-instances "${PROJECT_ID}:${REGION}:${SQL_INSTANCE}" \
   --command node \
-  --args "--disable-warning=ExperimentalWarning,scripts/retention.ts" \
+  --args="--disable-warning=ExperimentalWarning,scripts/retention.ts" \
   --set-env-vars "DERBYNEXT_HOSTED=1,DERBYNEXT_PUBLIC_URL=${PUBLIC_URL},DERBYNEXT_MEDIA=gs://${BUCKET},DERBYNEXT_EMAIL_FROM=${EMAIL_FROM},DERBYNEXT_GCS_KEY_FILE=/secrets/gcs-key.json" \
   --set-secrets "DERBYNEXT_POSTGRES=derbynext-postgres:latest,DERBYNEXT_RESEND_API_KEY=derbynext-resend-api-key:latest,/secrets/gcs-key.json=derbynext-gcs-key:latest"
