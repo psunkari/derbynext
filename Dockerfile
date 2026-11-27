@@ -1,3 +1,15 @@
+FROM node:22-slim AS builder
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/server/package.json apps/server/package.json
+RUN npm ci
+
+COPY apps/web ./apps/web
+COPY website ./website
+COPY scripts/generate.ts ./scripts/generate.ts
+RUN node --disable-warning=ExperimentalWarning scripts/generate.ts
+
 FROM node:22-slim
 
 WORKDIR /app
@@ -11,6 +23,7 @@ RUN npm ci --omit=dev
 COPY tsconfig.json ./
 COPY apps ./apps
 COPY website ./website
+COPY --from=builder /app/website/assets ./website/assets
 COPY scripts ./scripts
 
 EXPOSE 8080

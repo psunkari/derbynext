@@ -35,7 +35,6 @@
 
 ## 2. Deploy
 ```bash
-node --disable-warning=ExperimentalWarning scripts/generate.ts
 PROJECT_ID=my-project PUBLIC_URL=https://derbynext.org ADMIN_EMAILS=you@example.com \
   SMTP_HOST=smtp.ionos.com SMTP_USER=noreply@derbynext.org EMAIL_FROM="DerbyNext <noreply@derbynext.org>" \
   bash deploy/gcp-deploy.sh
