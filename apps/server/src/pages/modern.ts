@@ -750,7 +750,8 @@ export function registerModernPages(router: Router, app: AppContext): void {
     if (!built) return false;
     const { ctx } = built;
     const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
-    if ((perms & Permission.ViewRaceResults) === 0) {
+    const needed = hosted() ? Permission.CheckInRacers : Permission.ViewRaceResults;
+    if ((perms & needed) === 0) {
       const denied = html`
         <div class="dn-card" style="max-width:460px;margin:24px auto;">
           <h1 style="margin:0 0 8px;font-size:18px;">Sign In Required</h1>

@@ -28,6 +28,7 @@ import { readPlan } from '../domain/plan.ts';
 import { recordAction } from '../domain/racers.ts';
 import { loadSession, openSessionDatabase } from '../http/middleware.ts';
 import { parseMultipart } from '../http/multipart.ts';
+import { clientIp, rateLimiter, sendRateLimited } from '../http/rate-limit.ts';
 import { BodyTooLargeError, sendJson } from '../http/router.ts';
 import type { HttpContext, Router } from '../http/router.ts';
 import type { ChangeFeed } from '../live/change-feed.ts';
@@ -38,6 +39,7 @@ import { action, field, refuse } from '../calls/define.ts';
 
 const FAMILY_COOKIE = 'dn_family';
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif']);
+const MAX_RACERS_PER_FAMILY = 10;
 /** The sign-up link works for this long after the organizer opens sign-up or shows the link */
 const LINK_MINUTES = 60 * 24 * 60;
 
@@ -167,12 +169,18 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
   router.get('/api/signup', async (ctx) => {
-    const o = await open(ctx, ctx.url.searchParams.get('tok'), ctx.url.searchParams.get('family'), false,
-      ctx.url.searchParams.get('code'));
+    const code = ctx.url.searchParams.get('code');
+    if (code) {
+      const lim = rateLimiter.allow('signup-code', clientIp(ctx.req), 15, 15 * 60_000);
+      if (!lim.ok) { sendRateLimited(ctx.res, lim.retryAfterSec); return; }
+    }
+    const o = await open(ctx, ctx.url.searchParams.get('tok'), ctx.url.searchParams.get('family'), false, code);
     if (o) sendJson(ctx.res, 200, await reply(o), o.headers);
   });
 
   router.post('/api/signup/racer', async (ctx) => {
+    const lim = rateLimiter.allow('signup-racer', clientIp(ctx.req), 20, 15 * 60_000);
+    if (!lim.ok) { sendRateLimited(ctx.res, lim.retryAfterSec); return; }
     const body = await readJson(ctx);
     const o = await open(ctx, str(body['tok']) || null, null, true);
     if (!o) return;
@@ -182,6 +190,9 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
       if (racerid > 0) {
         await editFamilyRacer(o.db, o.family, racerid, input);
       } else {
+        if ((await familyRacers(o.db, o.family)).length >= MAX_RACERS_PER_FAMILY) {
+          throw new SignupError(`A family can sign up at most ${MAX_RACERS_PER_FAMILY} racers here; ask the organizers if you need more.`);
+        }
         await recordAction(o.db, { action: 'signup.racer', firstname: input.firstname, lastname: input.lastname });
         await addFamilyRacer(o.db, o.family, input);
       }
@@ -249,6 +260,8 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
 
   // The car's photo, from the parent's camera or photo library
   router.post('/api/signup/photo', async (ctx) => {
+    const lim = rateLimiter.allow('signup-photo', clientIp(ctx.req), 20, 15 * 60_000);
+    if (!lim.ok) { sendRateLimited(ctx.res, lim.retryAfterSec); return; }
     let form: Awaited<ReturnType<typeof parseMultipart>>;
     try {
       form = parseMultipart(await ctx.readBody(20 * 1024 * 1024), String(ctx.req.headers['content-type'] ?? ''));

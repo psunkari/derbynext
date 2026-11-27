@@ -221,7 +221,8 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
 
   router.get('/api/racers', async ({ req, res }) => {
     const { session, setCookies } = await loadSession(app, req);
-    if (!hasPermission(session, Permission.CheckInRacers) && !hasPermission(session, Permission.ViewRaceResults)) {
+    const allowed = hasPermission(session, Permission.CheckInRacers) || (!hosted() && hasPermission(session, Permission.ViewRaceResults));
+    if (!allowed) {
       sendJson(res, 403, { error: 'forbidden', message: 'Not authorized.' });
       return;
     }
@@ -1172,7 +1173,7 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
 
   router.get('/api/export', async ({ req, res }) => {
     const { session, setCookies } = await loadSession(app, req);
-    if (!hasPermission(session, Permission.ViewRaceResults)) {
+    if (!hasPermission(session, hosted() ? Permission.CheckInRacers : Permission.ViewRaceResults)) {
       sendJson(res, 403, { error: 'forbidden', message: 'Not authorized to export results.' });
       return;
     }
@@ -1200,7 +1201,10 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
       sendJson(res, 503, { error: 'not-configured', message: 'Race database not configured.' }, headers);
       return;
     }
-    if (!hasPermission(session, Permission.ViewRaceResults) && !resultsShared(dbCtx.settings)) {
+    const canExport = hosted()
+      ? hasPermission(session, Permission.CheckInRacers)
+      : (hasPermission(session, Permission.ViewRaceResults) || resultsShared(dbCtx.settings));
+    if (!canExport) {
       sendJson(res, 403, { error: 'forbidden', message: 'Results are not shared yet.' }, headers);
       return;
     }
@@ -1224,7 +1228,10 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
       sendJson(res, 503, { error: 'not-configured', message: 'Race database not configured.' }, headers);
       return;
     }
-    if (!hasPermission(session, Permission.ViewRaceResults) && !resultsShared(dbCtx.settings)) {
+    const canExport = hosted()
+      ? hasPermission(session, Permission.CheckInRacers)
+      : (hasPermission(session, Permission.ViewRaceResults) || resultsShared(dbCtx.settings));
+    if (!canExport) {
       sendJson(res, 403, { error: 'forbidden', message: 'Results are not shared yet.' }, headers);
       return;
     }

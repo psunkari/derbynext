@@ -74,6 +74,7 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
   const slug = m?.[1] ?? '';
   const race = m && SLUG_PATTERN.test(slug) && !RESERVED_SLUGS.has(slug) ? await raceForSlug(slug) : null;
   if (m && race) {
+    res.setHeader('x-robots-tag', 'noindex, nofollow');
     if (!m[2]) {
       res.writeHead(301, { location: `/${slug}/${url.search}` });
       res.end();
@@ -102,6 +103,10 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
     sendJson(res, 200, { ok: true });
     return;
   }
+  if (url.pathname === '/robots.txt') {
+    sendText(res, 200, 'User-agent: *\nDisallow: /\nAllow: /$\n');
+    return;
+  }
   // A signed link to a race's media in the folder store (Cloud Storage serves its own)
   if (url.pathname.startsWith(MEDIA_PATH) && raceFolder) {
     const store = mediaStore(dirname(dirname((await raceFolder('media')) ?? '.')));
@@ -121,6 +126,9 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
       'content-length': String(statSync(found.file).size), 'x-content-type-options': 'nosniff' });
     createReadStream(found.file).pipe(res);
     return;
+  }
+  if (url.pathname === '/account' || url.pathname.startsWith('/account/') || url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
+    res.setHeader('x-robots-tag', 'noindex, nofollow');
   }
   if (await accountRoutes(req, res, hostedAccounts(), newRaceSettings)) return;
   if (raceFolder && await adminRoutes(req, res, hostedAccounts(), raceFolder)) return;

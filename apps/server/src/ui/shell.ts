@@ -79,11 +79,12 @@ export const NAV_GROUPS: NavGroup[] = [
 
 export function visibleNavGroups(ctx: PageContext): NavGroup[] {
   const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+  const isHosted = currentRace() !== undefined;
   const may = (p: number) => p === ANYONE || (perms & p) !== 0;
   return NAV_GROUPS.map((g) => ({
     phase: g.phase,
-    items: g.items.filter((item) => may(item.permission) && (!item.hosted || currentRace() !== undefined))
-      .map((item) => (item.hostedLabel && currentRace() ? { ...item, label: item.hostedLabel } : item)),
+    items: g.items.filter((item) => may(isHosted && item.id === 'export' ? Permission.CheckInRacers : item.permission) && (!item.hosted || isHosted))
+      .map((item) => (item.hostedLabel && isHosted ? { ...item, label: item.hostedLabel } : item)),
   })).filter((g) => g.items.length > 0);
 }
 
