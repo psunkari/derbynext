@@ -5,10 +5,10 @@ COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/package.json
 RUN npm ci
 
-COPY apps/web ./apps/web
+COPY apps ./apps
 COPY website ./website
 COPY scripts/generate.ts ./scripts/generate.ts
-RUN node --disable-warning=ExperimentalWarning scripts/generate.ts
+RUN node --disable-warning=ExperimentalWarning scripts/generate.ts && test -s website/assets/derbynext.js
 
 FROM node:22-slim
 
