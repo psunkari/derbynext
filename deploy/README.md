@@ -29,12 +29,16 @@
 5. Store secrets in Secret Manager:
    - `derbynext-postgres`: `postgres://postgres:<PASS>@localhost/derbynext?host=/cloudsql/<PROJECT_ID>:us-west1:derbynext-pg`
    - `derbynext-google-client-id` & `derbynext-google-client-secret`: Google OAuth 2.0 credentials (authorized redirect URI: `https://<domain>/account/google/callback`)
-   - `derbynext-resend-api-key`: Resend API key for transactional email (sign-in links, invites, retention warnings)
+   - Email secret (choose one):
+     - **SMTP (e.g. IONOS)**: create `derbynext-smtp-pass` with your SMTP password, and pass `SMTP_HOST=smtp.ionos.com SMTP_USER=you@yourdomain.com` when deploying.
+     - **Resend**: create `derbynext-resend-api-key` with your Resend API key.
 
 ## 2. Deploy
 ```bash
 node --disable-warning=ExperimentalWarning scripts/generate.ts
-PROJECT_ID=my-project PUBLIC_URL=https://derbynext.app ADMIN_EMAILS=you@example.com bash deploy/gcp-deploy.sh
+PROJECT_ID=my-project PUBLIC_URL=https://derbynext.org ADMIN_EMAILS=you@example.com \
+  SMTP_HOST=smtp.ionos.com SMTP_USER=noreply@derbynext.org EMAIL_FROM="DerbyNext <noreply@derbynext.org>" \
+  bash deploy/gcp-deploy.sh
 ```
 
 ## 3. Schedule daily retention job & enable Cloud IAP on `/admin`

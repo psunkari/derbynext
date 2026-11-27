@@ -5,6 +5,7 @@ import { hostedRaceFolder } from './app-context.ts';
 import { hosted, raceForSlug } from './db/race-db.ts';
 import { accountRoutes, type NewRaceSettings } from './http/account-routes.ts';
 import { adminRoutes } from './http/admin-routes.ts';
+import { renderSiteShell } from './ui/site-shell.ts';
 import { makeRaceFolder } from './routes/setup.ts';
 import { RESERVED_SLUGS, SLUG_PATTERN, withRace } from './http/race-context.ts';
 import { createReadStream, statSync } from 'node:fs';
@@ -85,10 +86,11 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
       if (race.status !== 'approved' && !TEAM_FREE.has(m[2]!.replace(/\/+$/, '') || '/')) {
         const access = await accessAtRace(req);
         if (!access?.role && !access?.device) {
-          const signIn = access?.account ? '' : `<p><a href="/account?next=${encodeURIComponent(url.pathname)}">Sign in</a> if you help run it.</p>`;
-          sendHtml(res, 403, '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            + '<title>Not open yet</title><link rel="stylesheet" href="/css/derbynext.css"></head><body><main style="max-width:32rem;margin:2rem auto;padding:0 1rem">'
-            + `<h1>This race isn't open yet</h1><p>${race.status === 'pending' ? 'It is waiting for approval. Its organizer will share the address once it opens.' : 'It is not open to the public.'}</p>${signIn}</main></body></html>\n`);
+          const signIn = access?.account ? '' : `<div style="margin-top:16px"><a class="dn-btn dn-btn-primary" href="/account?next=${encodeURIComponent(url.pathname)}">Sign in</a></div>`;
+          sendHtml(res, 403, renderSiteShell({ title: 'Not open yet', narrow: true },
+            `<div class="dn-page-head"><h1>This race isn't open yet</h1></div><div class="dn-card">`
+            + `<p style="margin:0">${race.status === 'pending' ? 'It is waiting for approval. Its organizer will share the address once it opens.' : 'It is not open to the public.'}</p>`
+            + `${access?.account ? '' : '<p class="dn-muted" style="margin:10px 0 0">Sign in if you help run it.</p>'}${signIn}</div>`));
           return;
         }
       }
@@ -124,12 +126,29 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
   if (raceFolder && await adminRoutes(req, res, hostedAccounts(), raceFolder)) return;
   if (staticFiles && !isPrivatePath(url.pathname) && serveStatic(staticFiles, req, res, url.pathname)) return;
   if (url.pathname === '/') {
-    sendHtml(res, 200, '<!DOCTYPE html><html><head><title>DerbyNext</title></head><body><h1>DerbyNext</h1>'
-      + '<p>Each race has its own address here: ask your race organizer for it.</p></body></html>\n');
+    sendHtml(res, 200, renderSiteShell({
+      title: 'DerbyNext',
+      subtitle: 'Hosted Pinewood Derby',
+      narrow: true,
+      headerLinks: [{ label: 'Sign in', href: '/account' }],
+    }, `<div class="dn-page-head"><h1>DerbyNext</h1></div>
+<div class="dn-stack">
+  <div class="dn-card">
+    <h2>Run your Pinewood Derby online</h2>
+    <p class="dn-muted" style="margin:0 0 16px">Plan groups and lanes, check in cars, run heats with your track timer, and share live standings and awards—all from the browser.</p>
+    <div class="dn-row">
+      <a class="dn-btn dn-btn-primary" href="/account">Sign in to run a race</a>
+    </div>
+  </div>
+  <div class="dn-card">
+    <h2>Looking for a family race?</h2>
+    <p class="dn-muted" style="margin:0">Each race has its own address here: ask your race organizer for the link or QR code.</p>
+  </div>
+</div>`));
     return;
   }
-  sendHtml(res, 404, '<!DOCTYPE html><html><head><title>Not Found</title></head><body><h1>Not Found</h1>'
-    + '<p>There is no race at this address.</p></body></html>\n');
+  sendHtml(res, 404, renderSiteShell({ title: 'Not Found', narrow: true, headerLinks: [{ label: 'Your account', href: '/account' }] },
+    '<div class="dn-page-head"><h1>Not Found</h1></div><div class="dn-card"><p style="margin:0">There is no race at this address.</p></div>'));
 }
 
 export function createServer(options: ServerOptions): { server: http.Server; stats: RouteStats } {

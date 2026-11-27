@@ -306,14 +306,24 @@ async function openShared(url: string, path: string, key: string): Promise<PgDb>
   return db;
 }
 
-/** Connections set to one race in the shared tables, as DerbyNext's own role (so row-level security applies). */
+let sharedRacePool: Pool | null = null;
+
+/**
+ * Shared connection pool for all hosted races (as DerbyNext's own role, so
+ * row-level security applies). PgDb sets derby.race_id locally per transaction
+ * so dozens of active races share one small pool instead of opening a pool each.
+ */
 function racePool(pg: typeof import('pg').default, url: string, raceId: number): PgDb {
-  const pool: Pool = new pg.Pool({
-    connectionString: url, max: 4, idleTimeoutMillis: 10_000,
-    options: `-c search_path=${VIEW_SCHEMA},public -c derby.race_id=${raceId} -c role=${APP_ROLE}`,
-  });
-  pool.on('error', () => { /* a dropped idle connection; the next query opens another */ });
-  return new PgDb(pool, VIEW_SCHEMA, raceId);
+  if (!sharedRacePool) {
+    sharedRacePool = new pg.Pool({
+      connectionString: url,
+      max: Number(process.env.DERBYNEXT_PG_MAX) || 10,
+      idleTimeoutMillis: 10_000,
+      options: `-c search_path=${VIEW_SCHEMA},public -c role=${APP_ROLE}`,
+    });
+    sharedRacePool.on('error', () => { /* a dropped idle connection; the next query opens another */ });
+  }
+  return new PgDb(sharedRacePool, VIEW_SCHEMA, raceId);
 }
 
 async function openSchema(url: string, path: string, schema: string): Promise<PgDb> {

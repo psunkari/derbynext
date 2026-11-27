@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AppContext, hostedRaceFolder, raceKey } from './app-context.ts';
 import { Settings } from './db/settings.ts';
-import { hosted, raceDb } from './db/race-db.ts';
+import { hosted, postgresUrl, raceDb } from './db/race-db.ts';
 import { getLiveRaceState } from './domain/live-state.ts';
 import { diskFiles, embeddedFiles, setWebsiteFiles } from './http/static-files.ts';
 import { LocalTimer } from './live/local-timer.ts';
@@ -36,10 +36,20 @@ const host = process.env.HOST ?? '0.0.0.0';
 const dbPath = process.env.DERBYNEXT_DB || undefined;
 const log = (line: string) => console.error(line);
 
+if (hosted()) {
+  const pgUrl = postgresUrl();
+  try {
+    new URL(pgUrl ?? '');
+  } catch {
+    console.error('Invalid DERBYNEXT_POSTGRES URL (make sure any special characters in the password are URL-encoded).');
+    process.exit(1);
+  }
+}
+
 const home = join(homedir(), 'DerbyNext');
 const configDir = process.env.DERBYNEXT_CONFIG_DIR ?? process.env.DERBYNET_CONFIG_DIR ?? join(home, 'config');
 const dataDir = process.env.DERBYNEXT_DATA_DIR ?? process.env.DERBYNET_DATA_DIR ?? home;
-if (process.env.DERBYNEXT_FIRST_RUN !== '0') {
+if (!hosted() && process.env.DERBYNEXT_FIRST_RUN !== '0') {
   const race = ensureRace({ configDir, dataDir });
   if (race.created && race.reused) {
     console.log(`Using the race in ${race.folder}`);
@@ -62,11 +72,13 @@ if (staticFiles) setWebsiteFiles(staticFiles);
 
 const timezone = process.env.DERBYNEXT_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
 const installation = { cwd: websiteDir ?? process.cwd(), configDir, dataDir, timezone };
-try {
-  const renamed = upgradeDatabaseName(installation);
-  if (renamed) console.log(`Renamed the race database to ${renamed}`);
-} catch (err) {
-  log(`Couldn't rename the race database: ${(err as Error).message}`);
+if (!hosted()) {
+  try {
+    const renamed = upgradeDatabaseName(installation);
+    if (renamed) console.log(`Renamed the race database to ${renamed}`);
+  } catch (err) {
+    log(`Couldn't rename the race database: ${(err as Error).message}`);
+  }
 }
 const readEnvironment = () => readInstallation(installation);
 const app = new AppContext(store, readEnvironment);

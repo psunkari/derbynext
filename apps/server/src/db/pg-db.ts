@@ -313,7 +313,7 @@ export class PgDb extends TypedDb {
     const converted = convertSql(translateDdl(sql), params);
     const { values, names } = converted;
     const text = sqliteNullOrder(converted.text);
-    const result = await logged(this.#runner(), text, values, sql);
+    const result = await this.#runQuery(text, values, sql);
     if (process.env.DERBYNEXT_PG_UNORDERED && (result.rowCount ?? 0) > 1 && /^\s*(SELECT|INSERT[\s\S]*\bSELECT)\b/i.test(sql) && !/\bORDER\s+BY\b/i.test(sql)) {
       console.error(`PG-UNORDERED ${sql.replace(/\s+/g, ' ').slice(0, 300)}`);
     }
@@ -329,9 +329,28 @@ export class PgDb extends TypedDb {
     return mine !== undefined && mine.key === this.connection;
   }
 
-  #runner(): Pool | PoolClient {
+  /** Runs a query on the active transaction client, or (for hosted races) in a short transaction scoped to this raceId. */
+  async #runQuery(text: string, values: unknown[], sql?: string): Promise<QueryResult> {
     const mine = held.getStore();
-    return mine && mine.key === this.connection ? mine.client : this.pool;
+    if (mine && mine.key === this.connection) {
+      return sql ? await logged(mine.client, text, values, sql) : await mine.client.query({ text, values });
+    }
+    if (this.raceId === null) {
+      return sql ? await logged(this.pool, text, values, sql) : await this.pool.query({ text, values });
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT set_config(\'derby.race_id\', $1, true)', [String(this.raceId)]);
+      const result = sql ? await logged(client, text, values, sql) : await client.query({ text, values });
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      try { await client.query('ROLLBACK'); } catch { /* ignore rollback errors */ }
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   /** The table's self-numbering id column, or null. */
@@ -351,7 +370,7 @@ export class PgDb extends TypedDb {
   }
 
   async #raw(text: string, values: unknown[]): Promise<Record<string, unknown>[]> {
-    return (await this.#runner().query({ text, values })).rows;
+    return (await this.#runQuery(text, values)).rows;
   }
 
   async all<T extends Record<string, unknown>>(sql: string, params: SqlParams = {}): Promise<T[]> {
@@ -385,6 +404,7 @@ export class PgDb extends TypedDb {
       return await held.run({ key: this.connection, client }, async () => {
         await client.query('BEGIN');
         try {
+          if (this.raceId !== null) await client.query('SELECT set_config(\'derby.race_id\', $1, true)', [String(this.raceId)]);
           // One transaction at a time per race, as on SQLite (check-and-set, like Settings.getOrCreate, relies on it)
           await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [this.raceId === null ? this.schema : `race:${this.raceId}`]);
           const result = await fn();
