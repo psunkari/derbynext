@@ -34,9 +34,13 @@ export class HostedSimulatedTimers {
   }
 
   start(): void {
-    this.#look ??= setInterval(() => void this.look(), LOOK_MS);
+    this.#look ??= setInterval(() => {
+      this.look().catch((err) => console.error('hosted timer look failed:', err));
+    }, LOOK_MS);
     this.#look.unref();
-    this.#tick ??= setInterval(() => void this.tick(), TICK_MS);
+    this.#tick ??= setInterval(() => {
+      this.tick().catch((err) => console.error('hosted timer tick failed:', err));
+    }, TICK_MS);
     this.#tick.unref();
   }
 

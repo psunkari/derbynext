@@ -17,7 +17,7 @@ import { SqliteDb, type TypedDb } from './typed-db.ts';
 
 /** The Postgres server races run on, if any. */
 export function postgresUrl(): string | undefined {
-  return process.env.DERBYNEXT_POSTGRES || undefined;
+  return process.env.DERBYNEXT_POSTGRES?.trim() || undefined;
 }
 
 /** The hosted version: races share one set of tables on Postgres, each row tagged with its race. */
@@ -76,7 +76,10 @@ export async function serverPool(): Promise<Pool> {
 
 async function admin(url: string): Promise<Pool> {
   const pg = await setUpServer(url);
-  adminPool ??= new pg.Pool({ connectionString: url, max: 6 });
+  if (!adminPool) {
+    adminPool = new pg.Pool({ connectionString: url, max: 6, idleTimeoutMillis: 10_000 });
+    adminPool.on('error', () => { /* a dropped idle connection; the next query opens another */ });
+  }
   return adminPool;
 }
 
