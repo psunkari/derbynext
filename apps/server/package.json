@@ -1,0 +1,10 @@
+{
+  "name": "@derbynext/server",
+  "private": true,
+  "type": "module",
+  "main": "src/main.ts",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test 'test/*.test.ts'"
+  }
+}

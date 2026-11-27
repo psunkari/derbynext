@@ -1,0 +1,45 @@
+# -*- mode: gitignore; -*-
+
+# Xcode 6 
+UserInterfaceState.xcuserstate
+xcuserdata/
+IDEWorkspaceChecks.plist
+
+# Project-specific stuff:
+*.dmg
+*.log
+*.pkg
+
+
+replay/build/
+
+
+timer/build/
+timer/out/
+timer/dist/
+timer/electron/
+timer/.idea/workspace.xml
+timer/.idea/encodings.xml
+
+
+website/quickref.pdf
+website/js/adapter.js
+website/local/
+
+
+dist/
+adapter-webrtc/
+.idea
+*.iml
+.DS_Store
+
+# DerbyNext
+.data/
+node_modules/
+poll-coordinator.json
+
+# Photos uploaded while no photo folder was set (DerbyNet put them in the website folder)
+/website/*.jpg
+/website/*.jpeg
+fake-timer.log
+race-day-shots/

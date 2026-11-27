@@ -1,0 +1,42 @@
+{
+  "name": "derbynext",
+  "private": true,
+  "description": "DerbyNext: a TypeScript modernization of DerbyNet, the open-source pinewood derby race manager",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "scripts/dev.sh",
+    "generate": "node scripts/generate.ts",
+    "start": "node --disable-warning=ExperimentalWarning apps/server/src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test 'apps/*/test/*.test.ts'",
+    "test:pg": "test -n \"$DERBYNEXT_POSTGRES\" || { echo 'Set DERBYNEXT_POSTGRES to a Postgres URL (each race gets its own schema)'; exit 1; }; node --disable-warning=ExperimentalWarning --test --test-concurrency=4 'apps/*/test/*.test.ts'",
+    "typecheck": "tsc -p .",
+    "lint": "biome lint --diagnostic-level=error apps/server apps/web scripts",
+    "format": "biome format --write apps/server scripts",
+    "build": "node scripts/build.ts",
+    "browser-check": "node scripts/browser-check.ts",
+    "fake-timer": "node --disable-warning=ExperimentalWarning scripts/fake-timer.ts",
+    "race-day": "node scripts/race-day.mjs",
+    "browser-timer-check": "node scripts/browser-timer-check.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@types/node": "^22.18.0",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.0",
+    "pdfjs-dist": "^5.4.0",
+    "playwright-core": "^1.56.0",
+    "postject": "^1.0.0-alpha.6",
+    "typescript": "^6.0.2"
+  },
+  "dependencies": {
+    "pdfkit": "^0.17.0",
+    "pg": "^8.23.1"
+  }
+}

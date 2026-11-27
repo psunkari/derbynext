@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>DerbyNext</title>
+  <rect width="64" height="64" rx="15" fill="#2563eb"/>
+  <path d="M14 14 L25 14 Q27 14 29 15 L51 29 C54 31 55 34 54 38 Q53 44 48 44 L14 44 Q12 44 12 42 L12 16 Q12 14 14 14 Z M21 22 L25 22 L40 31 Q42 33 40 36 L21 36 Z" fill="#ffffff" fill-rule="evenodd"/>
+  <circle cx="22" cy="46" r="7.5" fill="#f59e0b" stroke="#2563eb" stroke-width="1.5"/>
+  <circle cx="22" cy="46" r="2.4" fill="#0f172a"/>
+  <circle cx="44" cy="46" r="7.5" fill="#f59e0b" stroke="#2563eb" stroke-width="1.5"/>
+  <circle cx="44" cy="46" r="2.4" fill="#0f172a"/>
+  <path d="M3 25 L8 25 M2 31 L8 31" stroke="#ffffff" stroke-opacity="0.7" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

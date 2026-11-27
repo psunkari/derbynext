@@ -1,0 +1,69 @@
+# Builds the single-file DerbyNext executable for each platform.
+name: build
+
+on:
+  push:
+    branches: [main, modern-ui]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save typescript@6 @types/node@22 playwright-core@1 pdfkit@0.17 pdfjs-dist@5 @biomejs/biome
+      - run: npx tsc -p .
+      - run: npm run lint
+      - run: npm test
+
+  executable:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save esbuild@0.28 postject@1.0.0-alpha.6 pdfkit@0.17 webrtc-adapter@9
+      - run: node scripts/build.ts
+      # Smoke test: the executable starts, answers its health page and serves embedded files.
+      - name: smoke test
+        shell: bash
+        run: |
+          exe=dist/derbynext; [ "$RUNNER_OS" = Windows ] && exe=dist/derbynext.exe
+          PORT=8123 "$exe" & pid=$!
+          for i in $(seq 1 50); do curl -sf http://127.0.0.1:8123/_derbynext/health && break; sleep 0.2; done
+          curl -sf http://127.0.0.1:8123/_derbynext/health
+          # Browser files come from the executable itself
+          curl -sf http://127.0.0.1:8123/js/jquery.js -o jquery.js && cmp jquery.js website/js/jquery.js
+          curl -sf http://127.0.0.1:8123/js/adapter.js -o /dev/null
+          # On its own (no PHP): a first race is made; log in, open pages, print a PDF
+          jar=cookies.txt
+          curl -sf -c $jar -b $jar -d "name=RaceCoordinator&password=doyourbest" \
+            http://127.0.0.1:8123/api/actions/role.login | grep -q '"ok": true'
+          curl -sf -b $jar -d "firstname=Ann&lastname=Lee&partition=Lions" \
+            http://127.0.0.1:8123/api/actions/racer.import | grep -q '"ok": true'
+          for page in "" coordinator checkin settings print "kiosk?page=kiosks/welcome.kiosk"; do
+            curl -sf -b $jar "http://127.0.0.1:8123/$page" -o /dev/null || { echo "$page failed"; exit 1; }
+          done
+          curl -sf -b $jar "http://127.0.0.1:8123/image/emblem" -o /dev/null
+          curl -sf -b $jar "http://127.0.0.1:8123/render-document/racer/CheckInCardDocument" -o card.pdf
+          head -c 5 card.pdf | grep -q '%PDF-'
+          kill $pid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: derbynext-${{ runner.os }}
+          path: |
+            dist/derbynext*
+            dist/pdfkit-smoke.pdf
+          if-no-files-found: error
+          # Keep builds a week, so they don't fill the account's storage
+          retention-days: 7
