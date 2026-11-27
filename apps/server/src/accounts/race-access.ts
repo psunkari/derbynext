@@ -16,7 +16,7 @@ import { helpingAt } from './site-admin.ts';
 
 let instance: Accounts | null = null;
 
-/** This server's accounts (ResendMailer when DERBYNEXT_RESEND_API_KEY is set, otherwise LogMailer). */
+/** This server's accounts (SmtpMailer, ResendMailer, or LogMailer via defaultMailer()). */
 export function hostedAccounts(): Accounts {
   instance ??= new Accounts(defaultMailer());
   return instance;

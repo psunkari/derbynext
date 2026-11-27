@@ -5,8 +5,9 @@
 // - ensureSharedSchema() non-destructive migration on existing Postgres data
 
 import assert from 'node:assert/strict';
+import { createServer, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { defaultMailer, LogMailer, ResendMailer } from '../src/accounts/accounts.ts';
+import { defaultMailer, LogMailer, ResendMailer, SmtpMailer } from '../src/accounts/accounts.ts';
 import { hosted, postgresUrl, serverPool } from '../src/db/race-db.ts';
 import { DATA_SCHEMA, ensureSharedSchema, sharedSchemaVersion } from '../src/db/shared-schema.ts';
 import { RateLimiter } from '../src/http/rate-limit.ts';
@@ -26,16 +27,99 @@ test('RateLimiter allows up to max per window and resets after windowMs', () => 
   assert.equal(rl.allow('link', '1.2.3.4', 2, 60_000, t0 + 60_000).ok, true);
 });
 
-test('defaultMailer picks LogMailer without key and ResendMailer with DERBYNEXT_RESEND_API_KEY', () => {
-  const prev = process.env.DERBYNEXT_RESEND_API_KEY;
+test('defaultMailer picks LogMailer, ResendMailer, or SmtpMailer from env vars', () => {
+  const keys = [
+    'DERBYNEXT_RESEND_API_KEY',
+    'DERBYNEXT_SMTP_HOST',
+    'DERBYNEXT_SMTP_PORT',
+    'DERBYNEXT_SMTP_SECURE',
+    'DERBYNEXT_SMTP_USER',
+    'DERBYNEXT_SMTP_PASS',
+    'DERBYNEXT_EMAIL_FROM',
+  ] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   try {
-    delete process.env.DERBYNEXT_RESEND_API_KEY;
+    for (const k of keys) delete process.env[k];
     assert.ok(defaultMailer() instanceof LogMailer);
+
     process.env.DERBYNEXT_RESEND_API_KEY = 're_test_123';
     assert.ok(defaultMailer() instanceof ResendMailer);
+
+    process.env.DERBYNEXT_SMTP_HOST = 'smtp.ionos.com';
+    process.env.DERBYNEXT_SMTP_USER = 'race@example.com';
+    process.env.DERBYNEXT_SMTP_PASS = 'secret';
+    assert.ok(defaultMailer() instanceof SmtpMailer);
+
+    process.env.DERBYNEXT_SMTP_PORT = 'not-a-port';
+    assert.throws(() => defaultMailer(), /Invalid DERBYNEXT_SMTP_PORT/);
   } finally {
-    if (prev === undefined) delete process.env.DERBYNEXT_RESEND_API_KEY;
-    else process.env.DERBYNEXT_RESEND_API_KEY = prev;
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
+});
+
+test('SmtpMailer sends email over SMTP with auth', async () => {
+  let received = '';
+  let inData = false;
+  const server = createServer((socket) => {
+    socket.write('220 localhost ESMTP\r\n');
+    let buf = '';
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      while (true) {
+        const idx = buf.indexOf('\r\n');
+        if (idx === -1) break;
+        const line = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        if (inData) {
+          if (line === '.') {
+            inData = false;
+            socket.write('250 2.0.0 OK\r\n');
+          } else {
+            received += `${line}\n`;
+          }
+          continue;
+        }
+        const upper = line.toUpperCase();
+        if (upper.startsWith('EHLO')) {
+          socket.write('250-localhost\r\n250 AUTH PLAIN\r\n');
+        } else if (upper.startsWith('AUTH PLAIN')) {
+          socket.write('235 2.7.0 Authentication successful\r\n');
+        } else if (upper.startsWith('MAIL FROM:') || upper.startsWith('RCPT TO:')) {
+          socket.write('250 2.1.0 OK\r\n');
+        } else if (upper === 'DATA') {
+          inData = true;
+          socket.write('354 End data with <CR><LF>.<CR><LF>\r\n');
+        } else if (upper === 'QUIT') {
+          socket.write('221 2.0.0 Bye\r\n');
+          socket.end();
+        } else {
+          socket.write('250 OK\r\n');
+        }
+      }
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const mailer = new SmtpMailer({
+      host: '127.0.0.1',
+      port,
+      secure: false,
+      user: 'race@example.com',
+      pass: 'secret',
+      from: 'DerbyNext <race@example.com>',
+    });
+    await mailer.send('driver@example.com', 'Sign in to DerbyNext', 'Click here: https://derbynext.app/signin');
+    assert.match(received, /From: DerbyNext <race@example\.com>/);
+    assert.match(received, /To: driver@example\.com/);
+    assert.match(received, /Subject: Sign in to DerbyNext/);
+    assert.match(received, /Click here: https:\/\/derbynext\.app\/signin/);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 

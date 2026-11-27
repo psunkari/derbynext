@@ -13,6 +13,7 @@
 //   and remove roles; a race always keeps at least one Owner.
 
 import { createHash, randomBytes } from 'node:crypto';
+import nodemailer, { type Transporter } from 'nodemailer';
 import type { Pool, PoolClient } from 'pg';
 import { serverPool } from '../db/race-db.ts';
 import { DATA_SCHEMA } from '../db/shared-schema.ts';
@@ -82,8 +83,49 @@ export class ResendMailer implements Mailer {
   }
 }
 
-/** Picks ResendMailer when DERBYNEXT_RESEND_API_KEY is set, otherwise LogMailer. */
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user?: string;
+  pass?: string;
+  from: string;
+}
+
+/** Production: sends transactional emails via an SMTP server (e.g. IONOS, Fastmail, SES). */
+export class SmtpMailer implements Mailer {
+  readonly #transporter: Transporter;
+  readonly #from: string;
+  constructor(config: SmtpConfig) {
+    this.#from = config.from;
+    this.#transporter = nodemailer.createTransport({
+      host: config.host,
+      port: config.port,
+      secure: config.secure,
+      ...(config.user ? { auth: { user: config.user, pass: config.pass ?? '' } } : {}),
+    });
+  }
+  async send(to: string, subject: string, text: string): Promise<void> {
+    await this.#transporter.sendMail({ from: this.#from, to, subject, text });
+  }
+}
+
+/** Picks SmtpMailer when DERBYNEXT_SMTP_HOST is set, ResendMailer when DERBYNEXT_RESEND_API_KEY is set, otherwise LogMailer. */
 export function defaultMailer(): Mailer {
+  const smtpHost = process.env.DERBYNEXT_SMTP_HOST?.trim();
+  if (smtpHost) {
+    const rawPort = process.env.DERBYNEXT_SMTP_PORT?.trim();
+    const port = rawPort ? Number(rawPort) : 587;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Invalid DERBYNEXT_SMTP_PORT: ${rawPort}`);
+    }
+    const rawSecure = process.env.DERBYNEXT_SMTP_SECURE?.trim().toLowerCase();
+    const secure = rawSecure === '1' || rawSecure === 'true' ? true : rawSecure === '0' || rawSecure === 'false' ? false : port === 465;
+    const user = process.env.DERBYNEXT_SMTP_USER?.trim() || undefined;
+    const pass = process.env.DERBYNEXT_SMTP_PASS ?? undefined;
+    const from = process.env.DERBYNEXT_EMAIL_FROM?.trim() || (user && isEmail(user) ? `DerbyNext <${user}>` : 'DerbyNext <noreply@derbynext.app>');
+    return new SmtpMailer({ host: smtpHost, port, secure, user, pass, from });
+  }
   const key = process.env.DERBYNEXT_RESEND_API_KEY?.trim();
   if (!key) return new LogMailer();
   const from = process.env.DERBYNEXT_EMAIL_FROM?.trim() || 'DerbyNext <noreply@derbynext.app>';
