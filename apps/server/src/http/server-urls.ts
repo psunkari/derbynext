@@ -6,13 +6,22 @@ import type { IncomingMessage } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join, posix } from 'node:path';
 import { hosted } from '../db/race-db.ts';
+import { currentRace } from './race-context.ts';
 
 /**
  * A config-url file in the config folder names the address outright.
- * Otherwise: behind a proxy, the address the browser used; directly, each
+ * Hosted: DERBYNEXT_PUBLIC_URL (or forwarded host/proto) plus /<slug>.
+ * Locally: behind a proxy, the address the browser used; directly, each
  * of this machine's network addresses on the port the browser used.
  */
 export function preferredUrls(req: IncomingMessage, configDir: string, useHttps: boolean): string[] {
+  if (hosted()) {
+    const configured = process.env.DERBYNEXT_PUBLIC_URL?.trim().replace(/\/+$/, '');
+    const proto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim() || (useHttps ? 'https' : 'http');
+    const origin = configured || (req.headers.host ? `${proto}://${req.headers.host}` : '');
+    const race = currentRace();
+    return [race ? `${origin}/${race.slug}` : origin];
+  }
   try {
     return [readFileSync(join(configDir, 'config-url'), 'utf8').trim()];
   } catch {
@@ -23,7 +32,7 @@ export function preferredUrls(req: IncomingMessage, configDir: string, useHttps:
   let folder = posix.dirname(path);
   if (folder === '/') folder = '';
   const host = req.headers.host;
-  if (host && req.headers['x-forwarded-for'] && (hosted() || process.env.DERBYNEXT_TRUST_PROXY === '1')) {
+  if (host && req.headers['x-forwarded-for'] && process.env.DERBYNEXT_TRUST_PROXY === '1') {
     return [`${scheme}://${host}${folder}`];
   }
   const port = host?.match(/:(\d+)$/)?.[1];

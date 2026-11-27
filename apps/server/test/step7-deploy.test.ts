@@ -5,12 +5,15 @@
 // - ensureSharedSchema() non-destructive migration on existing Postgres data
 
 import assert from 'node:assert/strict';
+import type { IncomingMessage } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { defaultMailer, LogMailer, ResendMailer, SmtpMailer } from '../src/accounts/accounts.ts';
 import { hosted, postgresUrl, serverPool } from '../src/db/race-db.ts';
 import { DATA_SCHEMA, ensureSharedSchema, sharedSchemaVersion } from '../src/db/shared-schema.ts';
+import { withRace } from '../src/http/race-context.ts';
 import { RateLimiter } from '../src/http/rate-limit.ts';
+import { preferredUrls } from '../src/http/server-urls.ts';
 import { startRaceServer } from './race-server.ts';
 
 test('RateLimiter allows up to max per window and resets after windowMs', () => {
@@ -120,6 +123,25 @@ test('SmtpMailer sends email over SMTP with auth', async () => {
     assert.match(received, /Click here: https:\/\/derbynext\.app\/signin/);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('preferredUrls includes DERBYNEXT_PUBLIC_URL and race slug in hosted mode', async () => {
+  const keys = ['DERBYNEXT_HOSTED', 'DERBYNEXT_POSTGRES', 'DERBYNEXT_PUBLIC_URL'] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    process.env.DERBYNEXT_HOSTED = '1';
+    process.env.DERBYNEXT_POSTGRES = 'postgres://user:pass@localhost/derbynext';
+    process.env.DERBYNEXT_PUBLIC_URL = 'https://derbynext.org/';
+    const fakeReq = { url: '/family-signup', headers: { host: 'derbynext.org' } } as unknown as IncomingMessage;
+    const urls = await withRace({ slug: 'pack153-2027', id: 1, status: 'approved', maxRacers: 200, maxMediaMb: 500 },
+      async () => preferredUrls(fakeReq, '/nonexistent', false));
+    assert.deepEqual(urls, ['https://derbynext.org/pack153-2027']);
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
   }
 });
 

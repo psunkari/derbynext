@@ -114,7 +114,7 @@ export function displaySettings(k: KioskSummaryItem, data: KiosksResponse, save:
   if (page.endsWith('/qrcode.kiosk')) {
     box.append(
       field('Title', textInput(params['title'], 'Vote for your favorite cars', (v) => put({ title: v }))),
-      field('Link', textInput(params['content'], `${location.origin}/vote`, (v) => put({ content: v }))),
+      field('Link', textInput(params['content'], new URL('vote', document.baseURI).href, (v) => put({ content: v }))),
     );
     return box;
   }

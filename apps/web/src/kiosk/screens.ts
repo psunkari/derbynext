@@ -140,7 +140,7 @@ export const qrcodeDisplay: Display = (root, params, env) => {
 function qrcodeScreen(root: HTMLElement, params: Record<string, unknown>): void {
   root.className = 'dk-display dk-qrcode';
   const title = typeof params['title'] === 'string' && params['title'] ? params['title'] : 'Vote for your favorite cars';
-  const content = typeof params['content'] === 'string' && params['content'] ? params['content'] : `${location.origin}/vote`;
+  const content = typeof params['content'] === 'string' && params['content'] ? params['content'] : new URL('vote', document.baseURI).href;
   const box = el('div', 'dk-qr');
   root.append(banner(title), el('div', 'dk-center'));
   root.lastElementChild!.append(box, el('div', 'dk-qr-text', content));

@@ -180,7 +180,7 @@ export async function initSignupPage(): Promise<void> {
         data.open && !r.checkedIn ? h('div.dn-toolbar', null, photoPicker(r), edit, remove) : null));
   };
 
-  const familyLink = `${location.origin}/signup?family=${encodeURIComponent(data.family)}`;
+  const familyLink = new URL(`signup?family=${encodeURIComponent(data.family)}`, document.baseURI).href;
   const draw = () => {
     clear(root,
       h('header.dn-signup-head', null,

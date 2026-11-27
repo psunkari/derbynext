@@ -3,11 +3,13 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { hosted } from '../db/race-db.ts';
 import { Settings } from '../db/settings.ts';
 import { TypedDb } from '../db/typed-db.ts';
 import { familyCode } from '../domain/families.ts';
 import { Photos } from '../domain/photos.ts';
 import type { PrintContext } from './document.ts';
+import { currentRace } from '../http/race-context.ts';
 import { websiteFiles } from '../http/static-files.ts';
 import { imageInfo, loadImage } from './images.ts';
 import type { ImageSource } from './surface.ts';
@@ -27,8 +29,13 @@ export interface PrintSite {
   configDir?: string;
 }
 
-/** The address a club fixed in config-url (a reserved address, a hosted server), or null. */
+/** The address a club fixed in config-url (or DERBYNEXT_PUBLIC_URL + /<slug> when hosted), or null. */
 function fixedUrl(configDir: string | undefined): string | null {
+  if (hosted()) {
+    const base = process.env.DERBYNEXT_PUBLIC_URL?.trim().replace(/\/+$/, '');
+    const race = currentRace();
+    if (base && /^https?:\/\/\S+$/.test(base)) return race ? `${base}/${race.slug}` : base;
+  }
   if (!configDir) return null;
   try {
     const url = readFileSync(join(configDir, 'config-url'), 'utf8').trim().replace(/\/+$/, '');
