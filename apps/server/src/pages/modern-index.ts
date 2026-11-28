@@ -221,6 +221,7 @@ export function registerMorePages(router: Router, app: AppContext): void {
       shared: resultsShared(ctx.settings),
       codes: familyCodesOn(ctx.settings),
       phones: publicPhones(ctx.settings),
+      hosted: Boolean(currentRace()),
     }),
   });
   // The finish line, for a race with no timer: a phone taps the finishing order.

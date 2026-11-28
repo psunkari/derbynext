@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AppContext, hostedRaceFolder, raceKey } from './app-context.ts';
 import { Settings } from './db/settings.ts';
-import { hosted, postgresUrl, raceDb } from './db/race-db.ts';
+import { closeRaceDbs, hosted, postgresUrl, raceDb } from './db/race-db.ts';
 import { getLiveRaceState } from './domain/live-state.ts';
 import { diskFiles, embeddedFiles, setWebsiteFiles } from './http/static-files.ts';
 import { LocalTimer } from './live/local-timer.ts';
@@ -158,10 +158,14 @@ server.listen(port, host, () => {
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    const force = setTimeout(() => process.exit(1), 5000);
+    force.unref();
     changes.close(); // live-update streams would keep the server open
     simulatedTimer.stop();
     hostedSimulatedTimers.stop();
     void localTimer.stop();
-    server.close(() => process.exit(0));
+    server.close(() => {
+      void closeRaceDbs().finally(() => process.exit(0));
+    });
   });
 }

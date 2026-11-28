@@ -27,6 +27,35 @@ export async function drawQr(box: HTMLElement, text: string, size: number): Prom
   }
 }
 
+/** Downloads `text` as a crisp PNG QR code with a white quiet-zone border. */
+export async function downloadQrPng(text: string, filename: string, size = 512): Promise<void> {
+  await loadLibrary();
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-9999px;top:-9999px;visibility:hidden';
+  document.body.appendChild(host);
+  try {
+    new QRCode(host, { text, width: size, height: size });
+    const srcCanvas = host.querySelector('canvas');
+    const pad = Math.round(size * 0.08);
+    const out = document.createElement('canvas');
+    out.width = size + pad * 2;
+    out.height = size + pad * 2;
+    const ctx = out.getContext('2d');
+    if (!ctx || !srcCanvas) throw new Error('QR canvas unavailable');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(srcCanvas, pad, pad, size, size);
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    host.remove();
+  }
+}
+
 /** Fills every element with a data-qr attribute on the page. */
 export function drawPageQrs(): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-qr]')) {

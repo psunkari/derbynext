@@ -1170,4 +1170,6 @@ details.dn-card summary { cursor: pointer; font-size: 13px; font-weight: 500; }
 .dn-textarea { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--dn-border); background: var(--dn-bg); color: var(--dn-fg); font-family: inherit; font-size: 13px; resize: vertical; }
 .dn-kv th { width: 170px; color: var(--dn-muted); font-weight: 600; background: transparent; position: static; }
 .dn-danger-card { border-color: color-mix(in srgb, var(--dn-error) 45%, var(--dn-border)); }
+.dn-live-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--dn-success); background: color-mix(in srgb, var(--dn-success) 12%, var(--dn-card)); border: 1px solid color-mix(in srgb, var(--dn-success) 30%, var(--dn-border)); }
+.dn-live-pill.warn { color: var(--dn-warn); background: color-mix(in srgb, var(--dn-warn) 12%, var(--dn-card)); border-color: color-mix(in srgb, var(--dn-warn) 35%, var(--dn-border)); }
 

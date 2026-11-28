@@ -17,15 +17,19 @@ export const CHANGES_PATH = '/_derbynext/changes';
 const KEEPALIVE_MS = 25_000;
 const CHANNEL = 'derbynext_changes';
 
-interface Group { race: RaceContext | undefined; clients: Set<ServerResponse> }
+interface ClientEntry { res: ServerResponse; changesOnly: boolean }
+interface Group { race: RaceContext | undefined; clients: Set<ClientEntry> }
 
 export class ChangeFeed {
   /** The browsers listening, by race ('' locally). */
   readonly #groups = new Map<string, Group>();
   readonly #instanceId = randomUUID();
   #keepalive: NodeJS.Timeout | undefined;
+  #reconnectTimer: NodeJS.Timeout | undefined;
+  #reconnectDelayMs = 1000;
   #listener: Client | null = null;
   #listening = false;
+  #closed = false;
   #sequence = 0;
   #stateProvider?: () => Promise<unknown> | unknown;
 
@@ -48,14 +52,31 @@ export class ChangeFeed {
     return group;
   }
 
+  #scheduleReconnect(): void {
+    if (this.#closed || this.#reconnectTimer || this.clientCount === 0 || !hosted() || !postgresUrl()) return;
+    const delay = this.#reconnectDelayMs;
+    this.#reconnectDelayMs = Math.min(30_000, this.#reconnectDelayMs * 2);
+    this.#reconnectTimer = setTimeout(() => {
+      this.#reconnectTimer = undefined;
+      if (!this.#closed && this.clientCount > 0) this.#ensureListener();
+    }, delay);
+    this.#reconnectTimer.unref?.();
+  }
+
   #ensureListener(): void {
-    if (this.#listening || !hosted() || !postgresUrl()) return;
+    if (this.#closed || this.#listening || !hosted() || !postgresUrl()) return;
     this.#listening = true;
     void (async () => {
       try {
         const { default: pg } = await import('pg');
         const client = new pg.Client({ connectionString: postgresUrl()! });
-        client.on('error', () => { this.#listener = null; this.#listening = false; });
+        const onDrop = () => {
+          if (this.#listener === client) this.#listener = null;
+          this.#listening = false;
+          this.#scheduleReconnect();
+        };
+        client.on('error', onDrop);
+        client.on('end', onDrop);
         client.on('notification', (msg) => {
           if (msg.channel !== CHANNEL || !msg.payload) return;
           try {
@@ -66,14 +87,21 @@ export class ChangeFeed {
         });
         await client.connect();
         await client.query(`LISTEN ${CHANNEL}`);
+        if (this.#closed) {
+          void client.end().catch(() => {});
+          return;
+        }
         this.#listener = client;
+        this.#reconnectDelayMs = 1000;
       } catch {
         this.#listening = false;
+        this.#scheduleReconnect();
       }
     })();
   }
 
-  subscribe(req: IncomingMessage, res: ServerResponse): void {
+  subscribe(req: IncomingMessage, res: ServerResponse, options: { changesOnly?: boolean } = {}): void {
+    const changesOnly = Boolean(options.changesOnly);
     this.#ensureListener();
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
@@ -84,16 +112,19 @@ export class ChangeFeed {
     });
     res.write('retry: 2000\n\n');
     const group = this.#group(true)!;
-    group.clients.add(res);
+    const entry: ClientEntry = { res, changesOnly };
+    group.clients.add(entry);
     this.#keepalive ??= setInterval(() => {
-      for (const g of this.#groups.values()) for (const c of g.clients) c.write(': keepalive\n\n');
+      for (const g of this.#groups.values()) for (const c of g.clients) c.res.write(': keepalive\n\n');
     }, KEEPALIVE_MS);
 
-    // fire-and-forget: the state follows when it's read (errors, e.g. no database yet, are ignored)
-    void this.#pushState(group, (text) => res.write(text));
+    // fire-and-forget: full state snapshot only for authorized non-changesOnly clients
+    if (!changesOnly) {
+      void this.#pushState(group, (text) => res.write(text));
+    }
 
     const drop = () => {
-      group.clients.delete(res);
+      group.clients.delete(entry);
       if (group.clients.size === 0) this.#groups.delete(group.race?.slug ?? '');
       if (this.clientCount === 0 && this.#keepalive) {
         clearInterval(this.#keepalive);
@@ -107,10 +138,18 @@ export class ChangeFeed {
   #deliver(group: Group | undefined, action: string): void {
     if (!group || group.clients.size === 0) return;
     const id = ++this.#sequence;
-    const broadcast = (text: string) => { for (const c of group.clients) c.write(text); };
-    broadcast(`id: ${id}\nevent: change\ndata: ${JSON.stringify({ action })}\n\n`);
-    // fire-and-forget: fresh state follows the change
-    void this.#pushState(group, broadcast);
+    const changeEvent = `id: ${id}\nevent: change\ndata: ${JSON.stringify({ action })}\n\n`;
+    let wantsState = false;
+    for (const c of group.clients) {
+      c.res.write(changeEvent);
+      if (!c.changesOnly) wantsState = true;
+    }
+    if (wantsState) {
+      // fire-and-forget: fresh state follows the change (only for full-state subscribers)
+      void this.#pushState(group, (text) => {
+        for (const c of group.clients) if (!c.changesOnly) c.res.write(text);
+      });
+    }
   }
 
   /** Tells every browser that an action happened, and pushes fresh state if available. */
@@ -138,10 +177,13 @@ export class ChangeFeed {
   }
 
   close(): void {
-    for (const g of this.#groups.values()) for (const res of g.clients) res.end();
+    this.#closed = true;
+    for (const g of this.#groups.values()) for (const c of g.clients) c.res.end();
     this.#groups.clear();
     if (this.#keepalive) clearInterval(this.#keepalive);
     this.#keepalive = undefined;
+    if (this.#reconnectTimer) clearTimeout(this.#reconnectTimer);
+    this.#reconnectTimer = undefined;
     if (this.#listener) {
       void this.#listener.end().catch(() => {});
       this.#listener = null;

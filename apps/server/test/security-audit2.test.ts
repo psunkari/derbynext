@@ -213,3 +213,28 @@ test('HTTP security: ballot.get blocked when publicPhones off, timer.log sandbox
     await srv.close();
   }
 });
+
+test('ChangeFeed changesOnly mode sends change events without leaking state snapshots', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { ChangeFeed } = await import('../src/live/change-feed.ts');
+  const feed = new ChangeFeed();
+  feed.setStateProvider(() => ({ secretRacer: 'Alice Private' }));
+
+  const chunks: string[] = [];
+  const req = new EventEmitter() as unknown as IncomingMessage;
+  const res = Object.assign(new EventEmitter(), {
+    writeHead() {},
+    write(chunk: string) { chunks.push(chunk); return true; },
+    end() {},
+  }) as unknown as import('node:http').ServerResponse;
+
+  feed.subscribe(req, res, { changesOnly: true });
+  feed.publish('racer.pass');
+  await new Promise((r) => setTimeout(r, 20));
+  feed.close();
+
+  const out = chunks.join('');
+  assert.ok(out.includes('event: change'), 'should receive change event');
+  assert.ok(!out.includes('event: state'), 'changesOnly client must not receive state snapshot');
+  assert.ok(!out.includes('Alice Private'), 'changesOnly client must not see other racers');
+});

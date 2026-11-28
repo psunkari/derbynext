@@ -48,6 +48,17 @@ export async function signupToken(settings: Settings): Promise<string> {
   return await purposeToken(settings, 'signup', LINK_MINUTES);
 }
 
+/** Whether the request carries a valid dn_family cookie that owns at least one racer in this race. */
+export async function hasValidFamilyCookie(req: HttpContext['req'], db: TypedDb): Promise<boolean> {
+  const family = cookieValue(req.headers.cookie, FAMILY_COOKIE);
+  if (!isFamilyKey(family)) return false;
+  try {
+    return (await familyRacers(db, family)).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Wrong family codes allowed from one address in CODE_WINDOW, so codes can't be guessed. */
 const CODE_TRIES = 10;
 const CODE_WINDOW = 10 * 60 * 1000;

@@ -5,7 +5,7 @@
 
 import { act } from './calls.ts';
 import { prepareUpload } from './photo-work.ts';
-import { drawQr } from './qr.ts';
+import { downloadQrPng, drawQr } from './qr.ts';
 import { action, busy, byId, clear, failed, field, h, input, plural, select, toast } from './ui.ts';
 
 interface RacerHeat { group: string; round: number; heat: number; lane: number; time: number | null; place: number | null }
@@ -129,6 +129,7 @@ export async function initSignupPage(): Promise<void> {
         });
         toast(r ? 'Saved' : `${first.value.trim()} is signed up`);
         draw();
+        startLive();
       });
     });
     return box;
@@ -181,11 +182,35 @@ export async function initSignupPage(): Promise<void> {
   };
 
   const familyLink = new URL(`signup?family=${encodeURIComponent(data.family)}`, document.baseURI).href;
+  const copyFamilyBtn = h('button.dn-btn', { type: 'button' }, 'Copy family link');
+  copyFamilyBtn.addEventListener('click', () => {
+    navigator.clipboard?.writeText(familyLink).then(() => toast('Family link copied'), failed);
+  });
+  let liveState: 'live' | 'reconnecting' | 'off' = data.racers.length ? 'live' : 'off';
+  const liveBadge = h('span.dn-live-pill', null);
+  const updateLiveBadge = () => {
+    if (liveState === 'off') {
+      liveBadge.hidden = true;
+      return;
+    }
+    liveBadge.hidden = false;
+    liveBadge.className = `dn-live-pill${liveState === 'reconnecting' ? ' warn' : ''}`;
+    liveBadge.textContent = liveState === 'live' ? '● Live updates' : 'Reconnecting…';
+  };
+  updateLiveBadge();
+
+  let editingRacer = false;
   const draw = () => {
+    editingRacer = false;
+    updateLiveBadge();
     clear(root,
       h('header.dn-signup-head', null,
         h('img', { src: '/img/derbynext-logo.svg', alt: '', width: 40, height: 40 }),
-        h('div', null, h('div.dn-signup-event', null, data.event), h('h1', null, data.racers.length ? 'Your racers' : 'Sign up to race'))),
+        h('div', { style: 'flex:1;min-width:0' },
+          h('div.dn-signup-event', null, data.event),
+          h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' },
+            h('h1', null, data.racers.length ? 'Your racers' : 'Sign up to race'),
+            liveBadge))),
       data.racers.length ? data.racers.map(racerCard) : null,
       data.open ? form() : data.racers.length ? null : h('div.dn-signup-card', null, h('p', null,
         'Sign-up is closed. To change anything, ask at the check-in table on race day.')),
@@ -200,39 +225,70 @@ export async function initSignupPage(): Promise<void> {
       data.racers.length ? h('details.dn-signup-note', null,
         h('summary', null, 'Use this on another phone'),
         h('p', null, 'Open this link on the other phone to see and change these racers there too. Keep it to your family.'),
-        h('input.dn-input', { value: familyLink, readOnly: true, onclick: (ev: Event) => (ev.target as HTMLInputElement).select() })) : null);
+        h('div.dn-stack-sm', null,
+          h('input.dn-input', { value: familyLink, readOnly: true, onclick: (ev: Event) => (ev.target as HTMLInputElement).select() }),
+          h('div.dn-toolbar', null, copyFamilyBtn))) : null);
   };
   draw();
 
-  // Follow along: when anything happens at the race, refresh where each racer stands
+  // Follow along: when anything happens at the race, refresh check-in, heats, awards, and shared results
   let pending: ReturnType<typeof setTimeout> | undefined;
+  let sse: EventSource | null = null;
   const refresh = async () => {
     try {
       const fresh = await call('api/signup');
-      for (const r of fresh.racers) {
-        const old = root.querySelector(`.dn-signup-race[data-racer="${r.racerid}"]`);
-        old?.replaceWith(raceBox(r, Boolean(fresh.usePoints)));
+      const structuralChange = fresh.shared !== data.shared
+        || fresh.open !== data.open
+        || fresh.racers.length !== data.racers.length
+        || fresh.racers.some((fr) => {
+          const prev = data.racers.find((r) => r.racerid === fr.racerid);
+          return !prev || prev.checkedIn !== fr.checkedIn || JSON.stringify(prev.summary ?? null) !== JSON.stringify(fr.summary ?? null);
+        });
+      data = { ...data, open: fresh.open, shared: fresh.shared, usePoints: fresh.usePoints, racers: fresh.racers };
+      if (structuralChange && !editingRacer) {
+        draw();
+      } else {
+        for (const r of fresh.racers) {
+          const old = root.querySelector(`.dn-signup-race[data-racer="${r.racerid}"]`);
+          old?.replaceWith(raceBox(r, Boolean(fresh.usePoints)));
+        }
       }
-      data = { ...data, racers: data.racers.map((r) => ({ ...r, race: fresh.racers.find((f) => f.racerid === r.racerid)?.race })) };
     } catch {
       // try again on the next change
     }
   };
-  if (data.racers.length) {
-    const changes = new EventSource('_derbynext/changes');
-    changes.addEventListener('change', () => {
+  const startLive = () => {
+    if (sse || !data.racers.length) return;
+    liveState = 'live';
+    updateLiveBadge();
+    sse = new EventSource('_derbynext/changes');
+    sse.addEventListener('open', () => {
+      liveState = 'live';
+      updateLiveBadge();
+    });
+    sse.addEventListener('change', () => {
+      liveState = 'live';
+      updateLiveBadge();
       clearTimeout(pending);
-      pending = setTimeout(() => void refresh(), 800);
+      pending = setTimeout(() => void refresh(), 500);
+    });
+    sse.addEventListener('error', () => {
+      liveState = 'reconnecting';
+      updateLiveBadge();
     });
     setInterval(() => void refresh(), 30000);
-  }
+  };
+  root.addEventListener('focusin', (ev) => {
+    if ((ev.target as HTMLElement)?.closest('.dn-signup-racer form')) editingRacer = true;
+  });
+  startLive();
 }
 
 export function initFamilySignupPage(): void {
   const root = byId('dn-family-signup-root');
   if (!root) return;
   const props = JSON.parse(root.dataset.props ?? '{}') as {
-    open: boolean; url: string; signedUp: number; shared: boolean; codes: boolean; phones: boolean;
+    open: boolean; url: string; signedUp: number; shared: boolean; codes: boolean; phones: boolean; hosted?: boolean;
   };
   let open = props.open;
   const qr = h('div.dn-qr-box');
@@ -257,9 +313,14 @@ export function initFamilySignupPage(): void {
   copy.addEventListener('click', () => {
     navigator.clipboard?.writeText(props.url).then(() => toast('Link copied'), failed);
   });
+  const downloadQr = h('button.dn-btn', { type: 'button' }, 'Download QR (PNG)') as HTMLButtonElement;
+  downloadQr.addEventListener('click', () => void busy(downloadQr, async () => {
+    await downloadQrPng(props.url, 'derbynext-signup-qr.png');
+    toast('QR code downloaded');
+  }));
   const linkBox = h('div.dn-stack', null,
     field('The sign-up link, for the newsletter or an email', link),
-    h('div.dn-toolbar', null, copy, h('a.dn-btn', { href: props.url, target: '_blank' }, 'See what families see')));
+    h('div.dn-toolbar', null, copy, downloadQr, h('a.dn-btn', { href: props.url, target: '_blank' }, 'See what families see')));
   void drawQr(qr, props.url, 180);
   let shared = props.shared;
   const shareBtn = h('button.dn-btn', { type: 'button' }) as HTMLButtonElement;
@@ -284,9 +345,11 @@ export function initFamilySignupPage(): void {
     codesBtn.className = codes ? 'dn-btn' : 'dn-btn dn-btn-primary';
     clear(codesText,
       h('p', { style: 'margin:0' }, codes
-        ? [h('strong', null, 'Family codes are on. '), 'Check-in cards print with each family’s code, and after sign-up closes the Welcome screen shows a QR code where families type it to follow their racer.']
+        ? [h('strong', null, 'Family codes are on. '), 'Check-in cards print with each family’s code and QR code so families can follow their racer on race day.']
         : [h('strong', null, 'Family codes are off. '), 'Turn them on to print a code on each check-in card that families use to follow their racer on race day.']),
-      h('p.dn-kiosk-hint', null, 'Families’ phones must be able to reach this computer: on the venue’s Wi-Fi, or at a fixed address set in the config-url file (then cards also get a QR code). Without that, leave codes off. Reprint check-in cards after changing this.'));
+      h('p.dn-kiosk-hint', null, props.hosted
+        ? 'Reprint check-in cards after turning family codes on or off. Each code works only for this race.'
+        : 'Families’ phones must be able to reach this computer: on the venue’s Wi-Fi, or at a fixed address set in the config-url file (then cards also get a QR code). Without that, leave codes off. Reprint check-in cards after changing this.'));
   };
   codesBtn.addEventListener('click', () => void busy(codesBtn, async () => {
     codes = (await act('signup.codes', { on: !codes })).on;
@@ -305,7 +368,9 @@ export function initFamilySignupPage(): void {
       h('p', { style: 'margin:0' }, phones
         ? [h('strong', null, 'Families’ phones: on. '), 'Families can sign up, follow their racers, see shared results and vote on their phones, as you choose below.']
         : [h('strong', null, 'Only our own devices. '), 'Nothing asks families or the audience to use a phone: no sign-up, family pages, family links or codes, shared results or phone voting, and no screen shows a QR code for them. Volunteers’ phones still work.']),
-      h('p.dn-kiosk-hint', null, 'Use families’ phones only when they can reach this computer: on the venue’s Wi-Fi, or a hosted server.'));
+      h('p.dn-kiosk-hint', null, props.hosted
+        ? 'Turn this on when you want parents to sign up and follow their own racers from their phones.'
+        : 'Use families’ phones only when they can reach this computer: on the venue’s Wi-Fi, or a hosted server.'));
     for (const c of familyCards) c.hidden = !phones;
   };
   phonesBtn.addEventListener('click', () => void busy(phonesBtn, async () => {

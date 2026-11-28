@@ -326,6 +326,42 @@ function racePool(pg: typeof import('pg').default, url: string, raceId: number):
   return new PgDb(sharedRacePool, VIEW_SCHEMA, raceId);
 }
 
+/** Fast DB connectivity probe for /_derbynext/health in hosted mode. */
+export async function checkDbHealth(timeoutMs = 2000): Promise<boolean> {
+  const url = postgresUrl();
+  if (!url) return true;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const pool = await admin(url);
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('health check timeout')), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Cleanly closes shared Postgres pools on process shutdown. */
+export async function closeRaceDbs(): Promise<void> {
+  const closing: Promise<unknown>[] = [];
+  if (adminPool) {
+    closing.push(adminPool.end().catch(() => {}));
+    adminPool = null;
+  }
+  if (sharedRacePool) {
+    closing.push(sharedRacePool.end().catch(() => {}));
+    sharedRacePool = null;
+  }
+  await Promise.all(closing);
+}
+
 async function openSchema(url: string, path: string, schema: string): Promise<PgDb> {
   const pg = await setUpServer(url);
   const pool: Pool = new pg.Pool({ connectionString: url, max: 4, options: `-c search_path=${schema},public` });

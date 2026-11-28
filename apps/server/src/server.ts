@@ -2,7 +2,7 @@
 
 import { accessAtRace, hostedAccounts } from './accounts/race-access.ts';
 import { hostedRaceFolder } from './app-context.ts';
-import { hosted, raceForSlug } from './db/race-db.ts';
+import { checkDbHealth, hosted, hostedRaceKey, raceDb, raceForSlug } from './db/race-db.ts';
 import { accountRoutes, type NewRaceSettings } from './http/account-routes.ts';
 import { adminRoutes } from './http/admin-routes.ts';
 import { renderSiteShell } from './ui/site-shell.ts';
@@ -28,7 +28,7 @@ import type { PageEnvironment, Pages } from './pages/pages.ts';
 import { registerApiRoutes } from './routes/api.ts';
 import { registerKioskApi } from './routes/kiosk-api.ts';
 import { registerPhotosApi } from './routes/photos-api.ts';
-import { registerSignup } from './routes/signup.ts';
+import { hasValidFamilyCookie, registerSignup } from './routes/signup.ts';
 import { registerFileAddresses } from './routes/file-addresses.ts';
 import { registerActionsApi } from './routes/actions-api.ts';
 import { registerMorePages } from './pages/modern-index.ts';
@@ -100,7 +100,8 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
     return;
   }
   if (url.pathname === HEALTH_PATH) {
-    sendJson(res, 200, { ok: true });
+    const dbOk = await checkDbHealth();
+    sendJson(res, dbOk ? 200 : 503, { ok: dbOk, db: dbOk ? 'ok' : 'unavailable' });
     return;
   }
   if (url.pathname === '/robots.txt') {
@@ -240,15 +241,22 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
   if (options.changes) {
     const changes = options.changes;
     router.get(CHANGES_PATH, async ({ req, res }) => {
-      if (hosted() && currentRace()) {
+      let changesOnly = false;
+      const race = hosted() ? currentRace() : undefined;
+      if (race) {
         const access = await accessAtRace(req);
         if (!access?.role && !access?.device) {
-          sendJson(res, 403, { error: 'forbidden', message: 'Not authorized.' });
-          return;
+          const db = await raceDb(hostedRaceKey(race.slug));
+          if (await hasValidFamilyCookie(req, db)) {
+            changesOnly = true;
+          } else {
+            sendJson(res, 403, { error: 'forbidden', message: 'Not authorized.' });
+            return;
+          }
         }
       }
       stats.node++;
-      changes.subscribe(req, res);
+      changes.subscribe(req, res, { changesOnly });
     });
   }
 
