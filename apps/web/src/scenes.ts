@@ -27,7 +27,7 @@ export function initScenesPage(): void {
         sceneid: scene.sceneid, kiosk_name: name, page: page || '0',
         ...(page && params ? { params: JSON.stringify(params) } : {}),
       });
-      await load();
+      await load(true);
     } catch (err) {
       failed(err);
     }
@@ -74,7 +74,7 @@ export function initScenesPage(): void {
           if (data.scenes.some((s) => s.name.toLowerCase() === n.toLowerCase())) throw new Error(`There's already a scene called ${n}.`);
           const reply = await action('scene.add', { name: n });
           sceneid = Number(reply['scene-id']) || sceneid;
-          await load();
+          await load(true);
         },
       },
     });
@@ -99,13 +99,15 @@ export function initScenesPage(): void {
     });
   };
 
+  const isStandalone = location.pathname.endsWith('/scenes');
+
   const draw = () => {
     if (!data.scenes.some((s) => s.sceneid === sceneid)) sceneid = data.scenes[0]?.sceneid ?? 0;
     const scene = data.scenes.find((s) => s.sceneid === sceneid);
     const tabs = h('div.dn-tabs', null, data.scenes.map((s) =>
       h(`button${s.sceneid === sceneid ? '.active' : ''}`, { type: 'button', onclick: () => {
         sceneid = s.sceneid;
-        history.replaceState(null, '', `?scene=${s.sceneid}`);
+        if (isStandalone) history.replaceState(null, '', `?scene=${s.sceneid}`);
         draw();
       } }, s.name)));
     clear(root,
@@ -116,7 +118,7 @@ export function initScenesPage(): void {
           if (!await confirmDialog('Delete scene?', `Delete the ${scene.name} scene?`, 'Delete', true)) return;
           try {
             await action('scene.delete', { sceneid: scene.sceneid });
-            await load();
+            await load(true);
           } catch (err) {
             failed(err);
           }
@@ -127,9 +129,10 @@ export function initScenesPage(): void {
         : h('div.dn-card.dn-empty', null, 'There are no scenes yet. Make one to get started.'));
   };
 
-  const load = async () => {
+  const load = async (notify = false) => {
     data = await getJson<KiosksResponse>('api/kiosks');
     draw();
+    if (notify) window.dispatchEvent(new CustomEvent('dn:state'));
   };
   load().catch(failed);
 }

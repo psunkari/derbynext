@@ -273,15 +273,15 @@ export function initKiosksPage(showToast: (msg: string) => void): void {
     }
   };
 
-  // Add a screen by the code it shows
+  // Add a screen by the code it shows (4-letter LAN code on Desktop or 6+ char /pair code on Hosted)
   const pairForm = document.getElementById('dn-pair-form') as HTMLFormElement | null;
   const pairCode = document.getElementById('dn-pair-code') as HTMLInputElement | null;
   pairCode?.addEventListener('input', () => {
-    pairCode.value = pairCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    pairCode.value = pairCode.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
   });
   pairForm?.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    if (!pairCode || pairCode.value.length < 4) return;
+    if (!pairCode || pairCode.value.replace(/-/g, '').length < 4) return;
     const btn = pairForm.querySelector('button');
     if (btn) btn.disabled = true;
     void action('kiosk.pair', { code: pairCode.value }).then((r) => {
@@ -289,6 +289,14 @@ export function initKiosksPage(showToast: (msg: string) => void): void {
       pairCode.value = '';
       return loadKiosks();
     }).catch(failed).finally(() => { if (btn) btn.disabled = false; });
+  });
+
+  const editScenesBtn = document.getElementById('dn-edit-scenes-btn');
+  const scenesInline = document.getElementById('dn-scenes-inline');
+  editScenesBtn?.addEventListener('click', () => {
+    if (!scenesInline) return;
+    scenesInline.hidden = !scenesInline.hidden;
+    editScenesBtn.textContent = scenesInline.hidden ? 'Edit Scenes' : 'Done Editing Scenes';
   });
 
   window.addEventListener('dn:state', () => {

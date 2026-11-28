@@ -104,7 +104,8 @@ export async function checklist(db: TypedDb, settings: Settings): Promise<Step[]
     next: { label: raceStarted ? 'Open the race' : 'Start racing', href: 'coordinator' },
     more: [
       { label: 'Screens', href: 'kiosk-dashboard' },
-      { label: 'Judging', href: 'judging' },
+      { label: 'Judging', href: 'awards?tab=judge' },
+      { label: 'Timer', href: 'timer-test' },
     ],
   });
 
@@ -116,7 +117,7 @@ export async function checklist(db: TypedDb, settings: Settings): Promise<Step[]
       ? `Winners are ready${awards ? `, plus ${plural(awards, 'other award')}` : ''}.`
       : `Speed trophies come from the results${awards ? `; ${plural(awards, 'other award')} set up` : ''}.`,
     next: { label: 'Present awards', href: 'awards' },
-    more: [{ label: 'Set up other awards', href: 'awards-editor' }],
+    more: [{ label: 'Set up awards', href: 'awards?tab=setup' }],
   });
 
   steps.push({

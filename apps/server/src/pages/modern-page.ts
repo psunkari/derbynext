@@ -36,6 +36,8 @@ export interface ModernPageSpec {
   root: string;
   /** Values for the script, as the root's data-props JSON. */
   props?: (ctx: PageContext) => Promise<unknown> | unknown;
+  /** Extra markup rendered above the root container. */
+  beforeRoot?: (ctx: PageContext) => Html;
   /** Extra markup inside the root. */
   body?: (ctx: PageContext) => Html;
   /** Buttons beside the heading. */
@@ -107,6 +109,7 @@ export function registerModernPage(router: Router, app: AppContext, spec: Modern
     const body = html`${(spec.scripts ?? []).map((src) => html`<script src="${src}"></script>
 `)}<div class="${spec.bare ? 'dn-bare' : 'dn-stack'}">
       ${head}
+      ${spec.beforeRoot ? spec.beforeRoot(ctx) : ''}
       <div id="${spec.root}" class="dn-stack"${props !== undefined ? html` data-props="${props}"` : ''}>${spec.body ? spec.body(ctx) : ''}</div>
     </div>`;
     send(200, renderShell(ctx, shell, body));

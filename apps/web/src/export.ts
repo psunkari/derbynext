@@ -92,44 +92,44 @@ export function initExportPage(showToast: (msg: string) => void): void {
   const workbookButtons = (data: ExportResponse): void => {
     if (!whole) return;
     whole.replaceChildren();
-    const save = async (ext: 'xlsx' | 'ods' | 'xls') => {
-      try {
-        const xlsx = await loadXlsx();
-        const wb = xlsx.utils.book_new();
-        for (const sheet of data.sheets) xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet(sheet.rows), sheet.title);
-        xlsx.writeFile(wb, `derbynext-${today}.${ext}`, { bookType: ext === 'xls' ? 'biff8' : ext });
-        showToast(`Saved derbynext-${today}.${ext}`);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : String(err));
-      }
-    };
-    for (const [ext, label] of [['xlsx', 'Excel Workbook (.xlsx)'], ['ods', 'OpenDocument (.ods)'], ['xls', 'Old Excel (.xls)']] as const) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = ext === 'xlsx' ? 'dn-btn dn-btn-primary' : 'dn-btn';
-      b.textContent = label;
-      b.addEventListener('click', () => void save(ext));
-      whole.appendChild(b);
-    }
+    const xlsxBtn = document.createElement('button');
+    xlsxBtn.type = 'button';
+    xlsxBtn.className = 'dn-btn dn-btn-primary';
+    xlsxBtn.textContent = 'Excel Workbook (.xlsx)';
+    xlsxBtn.addEventListener('click', () => {
+      void (async () => {
+        try {
+          const xlsx = await loadXlsx();
+          const wb = xlsx.utils.book_new();
+          for (const sheet of data.sheets) xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet(sheet.rows), sheet.title);
+          xlsx.writeFile(wb, `derbynext-${today}.xlsx`, { bookType: 'xlsx' });
+          showToast(`Saved derbynext-${today}.xlsx`);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : String(err));
+        }
+      })();
+    });
+    whole.appendChild(xlsxBtn);
+
     const pdfLink = document.createElement('a');
     pdfLink.className = 'dn-btn';
     pdfLink.href = 'api/results/export.pdf';
     pdfLink.textContent = 'Results (PDF)';
     whole.appendChild(pdfLink);
+
     const csvLink = document.createElement('a');
     csvLink.className = 'dn-btn';
     csvLink.href = 'api/results/export.csv';
     csvLink.textContent = 'Results (CSV)';
     whole.appendChild(csvLink);
-    // The snapshot holds everything, so only those who can set up the race get it
-    if (document.getElementById('dn-export-root')?.dataset['snapshot'] !== '1') return;
-    const snap = document.createElement('a');
-    snap.className = 'dn-btn';
-    snap.href = 'api/queries/snapshot.get';
-    snap.download = `derbynext-snapshot-${today}.json`;
-    snap.textContent = 'Snapshot (to restore later)';
-    snap.title = 'The whole race, to restore with Import → Snapshot';
-    whole.appendChild(snap);
+
+    if (document.getElementById('dn-export-root')?.dataset['snapshot'] === '1') {
+      const zipLink = document.createElement('a');
+      zipLink.className = 'dn-btn';
+      zipLink.href = 'api/race/download';
+      zipLink.textContent = 'Full Race Backup (.zip)';
+      whole.appendChild(zipLink);
+    }
   };
 
   const loadExport = async (): Promise<void> => {

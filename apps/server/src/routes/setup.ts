@@ -18,8 +18,8 @@ import { SqliteDb, TypedDb } from '../db/typed-db.ts';
 import { hosted, hostedRaceKey, raceDb } from '../db/race-db.ts';
 import { currentRace } from '../http/race-context.ts';
 import { hasSqlScript, RACE_INFO_KEYS_FOR_SCHEMA_SCRIPT, runSqlScript, updateSchemaStatements } from '../engine/sql-script.ts';
+import { copyRaceSetup } from '../domain/copy-setup.ts';
 import { groupFormationRule, recordActionPartitionStructure } from '../domain/groups.ts';
-import { setPreferences } from '../domain/preferences.ts';
 import { recordAction } from '../domain/racers.ts';
 import { cancelRunningRound, maybeCancelRunningRound } from '../domain/racing.ts';
 import { Replay } from '../domain/replay.ts';
@@ -94,7 +94,7 @@ export function makeRaceFolder(directory: string, reuse = false): { settings: [s
   return { settings };
 }
 
-function standardConfig(path: string): { database: string; homedir: string } | null {
+export function standardConfig(path: string): { database: string; homedir: string } | null {
   const readable = (p: string, dir: boolean) => {
     try {
       const st = statSync(p);
@@ -304,6 +304,19 @@ function setupNodata(app: AppContext): CallHandler {
     const db = await raceDb(isAbsolute(path) ? path : resolve(session.cwd, path));
     const settings = await Settings.load(db);
     for (const [setting, dir] of subdirs) await settings.set(setting, dir);
+    if (ezNew !== '') {
+      await settings.set('derbynext-event', ezNew.trim());
+      const copyFrom = (post.get('copy_from') ?? '').trim();
+      if (copyFrom !== '') {
+        const srcFolder = underDataDir(dataDir, copyFrom);
+        const srcConfig = srcFolder ? standardConfig(srcFolder) : null;
+        if (srcConfig) {
+          const srcPath = renameLegacyDatabase('sqlite:' + srcConfig.database, session.cwd).slice('sqlite:'.length);
+          const srcDb = await raceDb(isAbsolute(srcPath) ? srcPath : resolve(session.cwd, srcPath));
+          await copyRaceSetup(db, srcDb);
+        }
+      }
+    }
     out.success();
     out.set('details', await details(session, connection, db));
 
@@ -408,22 +421,6 @@ export const databasePurge = action({
   },
 });
 
-/** Settings, groups and awards from a preferences file (prefs). */
-export const preferencesUpload = action({
-  name: 'preferences.upload',
-  permission: Permission.SetUp,
-  ready: currentSchema,
-  files: true,
-  input: {},
-  async run({ db, session, files, log }) {
-    log('Loaded a preferences file');
-    const result = await setPreferences(db, files.get('prefs')?.data.toString('utf8') ?? '');
-    const reply = { details: await details(session, session.connection, db) };
-    if (!result.ok) refuse(result.code, result.description, reply);
-    return reply;
-  },
-});
-
 /** Runs one of DerbyNext's own SQL scripts (by name): making the tables, or bringing an older race file up to date. */
 export const databaseExecute = action({
   name: 'database.execute',
@@ -465,7 +462,7 @@ export const retentionExtend = action({
   },
 });
 
-export const setupCalls = [databasePurge, preferencesUpload, databaseExecute, retentionExtend] as const;
+export const setupCalls = [databasePurge, databaseExecute, retentionExtend] as const;
 
 /** setup.nodata: opens or makes a race without needing one open first, so it keeps its own handler. */
 export function registerSetup(registry: Registry, app: AppContext): void {

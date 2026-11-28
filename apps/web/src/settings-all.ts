@@ -82,7 +82,8 @@ export function initAllSettings(): void {
       h('div.dn-form-row', null,
         field('Times shown to', choice('finish-formatting', [['%5.3f', 'Thousandths (0.001)'], ['%6.4f', 'Ten-thousandths (0.0001)']], 'finish-formatting', '%5.3f')),
         field('Keep the last heat on Now Racing for (seconds)', linger)),
-      toggle('Warn when no timer is connected (turn off if entering times by hand)', 'warn-no-timer', 'warn-no-timer', true));
+      toggle('Warn when no timer is connected (turn off if entering times by hand)', 'warn-no-timer', 'warn-no-timer', true),
+      h('p.dn-kiosk-hint', null, 'Connect a USB, browser, or simulated timer on ', h('a', { href: 'timer-test' }, 'Timer'), '.'));
   };
 
   const namesCard = () => {
@@ -96,7 +97,8 @@ export function initAllSettings(): void {
       h('h2.dn-section-title', null, 'Names & car numbers'),
       field('Show racers as', choice('name-style', [['0', 'First and last name'], ['1', 'First name and last initial']], 'name-style', '0')),
       field('New car numbers start at', start), byPart.label,
-      h('p.dn-kiosk-hint', null, 'Groups, their names and trophy counts are on ', h('a', { href: 'racing-groups' }, 'Groups'), '.'));
+      h('p.dn-kiosk-hint', null, 'Subgroups, Grand Finals, custom group labels, and speed trophy counts are on ',
+        h('a', { href: 'racing-groups' }, 'Advanced Groups & Finals'), '.'));
   };
 
   const awardsCard = () => h('div.dn-card.dn-stack', null,
@@ -104,8 +106,8 @@ export function initAllSettings(): void {
     toggle('At most one trophy per racer', 'one-trophy-per'),
     toggle('Offer the "Exclusively By Scout" award (a check-in checkbox)', 'use-xbs'),
     field('Its name', text('xbs-award', 'xbs-award', { placeholder: 'Exclusively By Scout' })),
-    h('p.dn-kiosk-hint', null, 'Speed trophy counts are on ', h('a', { href: 'racing-groups' }, 'Groups'),
-      '; other awards on ', h('a', { href: 'awards-editor' }, 'Set Up Awards'), '.'));
+    h('p.dn-kiosk-hint', null, 'Speed trophy counts are on ', h('a', { href: 'plan' }, 'Plan the Race'),
+      '; judged awards, voting, and presentation are on ', h('a', { href: 'awards' }, 'Awards'), '.'));
 
   const scoringCard = () => {
     const method = v('max-runs-per-car', '0') !== '0' ? 'abbreviated' : on('rotation-schedule') ? 'rotation' : 'normal';

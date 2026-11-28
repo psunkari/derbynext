@@ -1,28 +1,57 @@
 // /setup: the race's database (make a new race, open another, or a
-// database file), its schema, getting racers and awards in, preferences,
+// database file), its schema, copying setup from another race, backups,
 // and clearing things out. It works even when the race database can't be
 // opened, so a broken set-up can be fixed here.
 
-import { basename, dirname } from 'node:path';
-import type { AppContext } from '../app-context.ts';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import type { AppContext, SessionInfo } from '../app-context.ts';
 import { sqlitePath } from '../app-context.ts';
-import { html } from '../http/html.ts';
-import { Refusal } from '../calls/define.ts';
+import { hostedAccounts } from '../accounts/race-access.ts';
 import { retentionSchedule } from '../accounts/retention.ts';
-import { raceRetentionInfo } from '../db/race-db.ts';
+import { Refusal } from '../calls/define.ts';
+import { hostedRaceKey, raceDb, raceRetentionInfo } from '../db/race-db.ts';
+import { copyRaceSetup, copyRaceSetupFromArchive } from '../domain/copy-setup.ts';
 import { exportRaceZip, importRaceArchive } from '../domain/race-archive.ts';
+import { html } from '../http/html.ts';
+import { hasPermission, loadSession, openSessionDatabase } from '../http/middleware.ts';
 import { parseMultipart } from '../http/multipart.ts';
 import { currentRace } from '../http/race-context.ts';
-import { raceFiles } from '../media/race-files.ts';
-import { hasPermission, loadSession, openSessionDatabase } from '../http/middleware.ts';
 import { sendHtml, sendJson } from '../http/router.ts';
 import type { Router } from '../http/router.ts';
-import { details, listStandardConfigs } from '../routes/setup.ts';
+import { raceFiles } from '../media/race-files.ts';
+import { details, listStandardConfigs, standardConfig, underDataDir } from '../routes/setup.ts';
 import { Permission } from '../session/permissions.ts';
+import { renameLegacyDatabase } from '../setup/installation.ts';
 import { renderShell } from '../ui/shell.ts';
-import type { PageContext } from './pages.ts';
 import { signInCard } from './modern-page.ts';
 import { buildPageContext } from './modern.ts';
+import type { PageContext } from './pages.ts';
+
+export interface CopyableRace {
+  id: string;
+  label: string;
+}
+
+/** Other races this organizer may copy setup from (local races/ folder or hosted account races). */
+export async function listCopyableRaces(session: SessionInfo): Promise<CopyableRace[]> {
+  const race = currentRace();
+  if (race) {
+    if (!session.account) return [];
+    const acc = await hostedAccounts().byEmail(session.account.email);
+    if (!acc) return [];
+    const all = await hostedAccounts().racesOf(acc);
+    return all
+      .filter((r) => r.slug !== race.slug && (r.role === 'owner' || r.role === 'coordinator'))
+      .map((r) => ({ id: r.slug, label: r.slug }));
+  }
+  const dataDir = typeof session.default_database_directory === 'string' ? session.default_database_directory : '';
+  if (!dataDir) return [];
+  const currentFile = sqlitePath(session.connection);
+  const currentResolved = currentFile ? (isAbsolute(currentFile) ? currentFile : resolve(session.cwd, currentFile)) : '';
+  return listStandardConfigs(dataDir, session.cwd)
+    .filter((c) => resolve(session.cwd, c.database) !== currentResolved)
+    .map((c) => ({ id: c.relpath, label: c.relpath }));
+}
 
 export function registerSetupPage(router: Router, app: AppContext): void {
   router.get('/api/setup-details', async ({ req, res }) => {
@@ -56,10 +85,9 @@ export function registerSetupPage(router: Router, app: AppContext): void {
       groups: { label: d.groups.label, plural: d.groups.plural },
       dataDir,
       races,
+      copyableRaces: await listCopyableRaces(session),
       ranks: dbCtx ? await dbCtx.db.value<number>('SELECT COUNT(*) FROM Classes') ?? 0 : 0,
-      // Hosted: the race is the one at this address; no files to make, open or switch
       hosted: race !== undefined,
-      // Hosted: how much of the race's room for photos and videos is used
       media: (await raceFiles()).usage(),
       retention: ret ? {
         raceDate: ret.raceDate,
@@ -133,13 +161,83 @@ export function registerSetupPage(router: Router, app: AppContext): void {
     }
   });
 
+  router.post('/api/race/copy-setup', async ({ req, res, readBody }) => {
+    const { session, setCookies } = await loadSession(app, req);
+    const headers: Record<string, string | string[]> = setCookies.length ? { 'set-cookie': setCookies } : {};
+    if (!hasPermission(session, Permission.SetUp)) {
+      sendJson(res, 403, { ok: false, code: 'notauthorized', message: 'Not authorized -- please see race coordinator.' }, headers);
+      return;
+    }
+    const dbCtx = await openSessionDatabase(session);
+    if (!dbCtx) {
+      sendJson(res, 503, { ok: false, code: 'not-configured', message: 'Race database not configured.' }, headers);
+      return;
+    }
+    const ctype = (req.headers['content-type'] ?? '').toLowerCase();
+    try {
+      if (ctype.includes('multipart/form-data')) {
+        const body = await readBody(64 * 1024 * 1024);
+        const form = parseMultipart(body, req.headers['content-type'] ?? '');
+        const uploaded = form?.files.get('file');
+        if (!uploaded || uploaded.data.length === 0) {
+          sendJson(res, 400, { ok: false, code: 'no-file', message: 'Choose a .sqlite or .zip race file.' }, headers);
+          return;
+        }
+        const summary = await copyRaceSetupFromArchive(dbCtx.db, uploaded.data, uploaded.filename);
+        sendJson(res, 200, { ok: true, ...summary }, headers);
+        return;
+      }
+
+      const raw = await readBody(64 * 1024);
+      let parsed: { source?: unknown } | null = null;
+      try {
+        parsed = JSON.parse(raw.toString('utf8')) as { source?: unknown };
+      } catch {
+        parsed = null;
+      }
+      const source = typeof parsed?.source === 'string' ? parsed.source.trim() : '';
+      if (!source) {
+        sendJson(res, 400, { ok: false, code: 'no-source', message: 'Choose a race to copy setup from.' }, headers);
+        return;
+      }
+      const allowed = await listCopyableRaces(session);
+      if (!allowed.some((r) => r.id === source)) {
+        sendJson(res, 403, { ok: false, code: 'forbidden', message: 'You do not have access to copy setup from that race.' }, headers);
+        return;
+      }
+      if (currentRace()) {
+        const srcDb = await raceDb(hostedRaceKey(source));
+        const summary = await copyRaceSetup(dbCtx.db, srcDb);
+        sendJson(res, 200, { ok: true, ...summary }, headers);
+        return;
+      }
+      const dataDir = typeof session.default_database_directory === 'string' ? session.default_database_directory : '';
+      const srcFolder = underDataDir(dataDir, source);
+      const srcCfg = srcFolder ? standardConfig(srcFolder) : null;
+      if (!srcCfg) {
+        sendJson(res, 404, { ok: false, code: 'not-found', message: 'Source race not found.' }, headers);
+        return;
+      }
+      const srcPath = renameLegacyDatabase('sqlite:' + srcCfg.database, session.cwd).slice('sqlite:'.length);
+      const srcDb = await raceDb(isAbsolute(srcPath) ? srcPath : resolve(session.cwd, srcPath));
+      const summary = await copyRaceSetup(dbCtx.db, srcDb);
+      sendJson(res, 200, { ok: true, ...summary }, headers);
+    } catch (err) {
+      if (err instanceof Refusal) {
+        const status = err.code === 'has-racers' || err.code === 'has-results' ? 409 : 400;
+        sendJson(res, status, { ok: false, code: err.code, message: err.message }, headers);
+        return;
+      }
+      throw err;
+    }
+  });
+
   router.get('/setup', async ({ req, res, url }) => {
     const built = await buildPageContext(app, req, url);
     let ctx: PageContext;
     if (built) {
       ctx = built.ctx;
     } else {
-      // No usable database: a page context without one, for the shell
       const { session } = await loadSession(app, req);
       ctx = {
         req, url, db: null, settings: null, database: null, cwd: session.cwd,
@@ -160,9 +258,9 @@ export function registerSetupPage(router: Router, app: AppContext): void {
     }
     const title = currentRace() ? 'Backups' : 'Race Files';
     const body = html`<div class="dn-stack">
-      <div class="dn-page-head"><div><div class="phase">Before Race</div><h1>${title}</h1>
-        <p>${currentRace() ? 'Back up and restore the race, bring settings from another race, and clear things out.'
-          : 'Which race this is, backups, and copying settings from another race.'}</p></div></div>
+      <div class="dn-page-head"><div><div class="phase">Manage</div><h1>${title}</h1>
+        <p>${currentRace() ? 'Download or restore a full race (.zip), copy setup from another race, and manage data retention.'
+          : 'Switch or create race databases, download or restore a .zip race archive, and copy setup from another race.'}</p></div></div>
       <div id="dn-setup-root" class="dn-stack"></div>
     </div>`;
     sendHtml(res, 200, String(renderShell(ctx, { title, activeNav: 'setup' }, body)));

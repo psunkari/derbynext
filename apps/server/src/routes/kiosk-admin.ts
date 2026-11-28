@@ -1,13 +1,15 @@
 // Screens (kiosks) and scenes: naming and pairing screens, choosing what
 // each shows, and scenes that switch every screen at once.
 
+import { deviceKioskAddress, hostedAccounts, hostedDevices } from '../accounts/race-access.ts';
 import type { SessionInfo } from '../app-context.ts';
 import { action, field, query, refuse } from '../calls/define.ts';
 import { hosted } from '../db/race-db.ts';
 import { currentSchema } from '../db/schema.ts';
 import type { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
-import { allKioskPages, allKiosks, allScenes, applyScene, markKioskForReload, nameKiosk, pairKiosk, sceneList, setKioskPage } from '../domain/kiosks.ts';
+import { allKioskPages, allKiosks, allScenes, applyScene, kioskPage, markKioskForReload, nameKiosk, pairKiosk, sceneList, setKioskPage } from '../domain/kiosks.ts';
+import { currentRace } from '../http/race-context.ts';
 import { Permission } from '../session/permissions.ts';
 
 const SCREENS = Permission.ControlRace | Permission.SetUp;
@@ -58,7 +60,7 @@ export const kioskAssign = action({
   },
 });
 
-/** Names the screen showing this pairing code. */
+/** Names the screen showing this pairing code (supports both local 4-char LAN codes and Hosted /pair codes). */
 export const kioskPair = action({
   name: 'kiosk.pair',
   permission: SCREENS,
@@ -66,8 +68,27 @@ export const kioskPair = action({
   input: { code: field.text(), name: field.textOr('') },
   async run({ db, settings, session }, input) {
     const paired = await pairKiosk(db, settings, input.code, input.name);
-    if (!paired.ok) refuse('no-such-code', paired.message);
-    return { name: paired.name, address: paired.address, ...await screensReply(db, settings, session) };
+    if (paired.ok) {
+      return { name: paired.name, address: paired.address, ...await screensReply(db, settings, session) };
+    }
+    const race = hosted() ? currentRace() : undefined;
+    if (race && session.account) {
+      const acc = await hostedAccounts().byEmail(session.account.email);
+      if (acc) {
+        const hasMain = Number(await db.value<number>("SELECT COUNT(*) FROM Kiosks WHERE name = 'Main'") ?? 0) > 0;
+        const devices = hostedDevices();
+        const existingDisplays = (await devices.list(race.id!)).filter((d) => d.kind === 'display').length;
+        const screenName = input.name.trim().slice(0, 60) || (!hasMain ? 'Main' : `Display ${existingDisplays + 1}`);
+        const dev = await devices.pair(race.id!, input.code, 'display', screenName, acc);
+        if (dev) {
+          const addr = deviceKioskAddress(dev);
+          await kioskPage(db, addr);
+          await nameKiosk(db, settings, addr, dev.name);
+          return { name: dev.name, address: addr, ...await screensReply(db, settings, session) };
+        }
+      }
+    }
+    refuse('no-such-code', paired.message);
   },
 });
 

@@ -84,7 +84,7 @@ export function initTimerTestPage(): void {
         h(`span.dn-dot.${STATE_CLASS[t.state] ?? 'warn'}`), h('strong', null, t.message)),
       [d.human || d.type, d.ident, d.options].filter(Boolean).map((line) => h('div.dn-kiosk-hint', null, line)),
       t.state === 1 ? h('p.dn-kiosk-hint', null,
-        'No timer is talking to DerbyNext. In Settings, switch on Track Timer on This Computer (or the simulated timer), or open the browser timer.') : null);
+        'No timer is connected yet. Switch on Track Timer on This Computer above, open Browser Timer on a trackside laptop, or turn on Simulated Timer to rehearse.') : null);
   };
 
   const timerSettings = async () => {
@@ -117,22 +117,22 @@ export function initTimerTestPage(): void {
       return h('tr', null, h('td', null, h('strong', null, f.name), h('div.sub', null, f.description)), h('td', null, control));
     });
     void dialog({
-      title: 'Timer settings',
+      title: 'Advanced timer flags',
       wide: true,
       body: ports.length || data.devices.length || data.flags.length
         ? [h('p', null, 'These go to the timer the next time it checks in.'),
           ports.length ? field('Serial port', portSel) : null,
           data.devices.length ? field('Timer model', deviceSel) : null,
           data.flags.length ? h('div.dn-table-wrap', null, h('table.dn-table', null, h('tbody', null, flagRows))) : null]
-        : h('p', null, "The timer hasn't reported its ports, models or options yet. Connect it and check back."),
+        : h('p', null, "The timer hasn't reported any extra device flags yet. Connect a timer first."),
     });
   };
 
   clear(root,
     h('div.dn-coord-grid', null,
       h('div.dn-stack', null,
-        h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Timer'), status,
-          h('div.dn-toolbar', null, h('button.dn-btn', { type: 'button', onclick: timerSettings }, 'Timer Settings'))),
+        h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Live Timer Status'), status,
+          h('div.dn-toolbar', null, h('button.dn-btn', { type: 'button', onclick: timerSettings }, 'Advanced Device Flags…'))),
         h('div.dn-card.dn-stack', null,
           h('h2.dn-section-title', null, 'Test heats'),
           testing.label,

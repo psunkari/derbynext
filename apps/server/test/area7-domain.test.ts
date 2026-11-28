@@ -10,7 +10,7 @@ import { SqliteDb, TypedDb } from '../src/db/typed-db.ts';
 import { addSpeedAwards, awardsForPresentation, type SpeedAward } from '../src/domain/awards.ts';
 import { HistoryActionFormatter, HistoryOutput } from '../src/domain/legacy-history.ts';
 import { Photos, RENDER_CROPPED, RENDER_ORIGINAL } from '../src/domain/photos.ts';
-import { setPreferences } from '../src/domain/preferences.ts';
+import { copyRaceSetup } from '../src/domain/copy-setup.ts';
 import { insertNewRacer } from '../src/domain/racers.ts';
 import { buildSnapshot } from '../src/routes/snapshot.ts';
 import { restoreSnapshot } from '../src/routes/snapshot-put.ts';
@@ -19,35 +19,42 @@ async function openTestDb(): Promise<{ db: TypedDb; settings: Settings }> {
   return await schemaDb();
 }
 
-test('preferences.ts handles SIMPLE, AGGREGATE, SEGMENT, AWARD, and settings', async () => {
-  const { db } = await openTestDb();
-  let settings = await Settings.load(db);
-  const prefs = [
-    '# Sample preferences',
-    'use-subgroups',
-    'n-lanes = 4',
-    'GROUP = Tigers',
-    '  SIMPLE SUBGROUP = Tiger Cubs',
-    '  SIMPLE OTHER = Tiger Other',
-    '  AWARD = Best Tiger',
-    '  NTROPHIES = 2',
-    'ENDGROUP',
-    'SIMPLE GROUP = Wolves',
-    'AGGREGATE = All Cubs',
-    '  CONSTITUENT GROUP = Tigers',
-    '  CONSTITUENT GROUP = Wolves',
-    'ENDAGGREGATE',
-  ].join('\n');
+test('copyRaceSetup copies groups, subgroups, aggregates, partitions, awards (winners cleared), ballot depths, and setup settings into an empty race', async () => {
+  const { db: src, settings: srcSettings } = await openTestDb();
+  await srcSettings.set('derbynext-event', 'Pack 153 2026');
+  await srcSettings.set('use-subgroups', 1);
+  await srcSettings.set('lane_count', 4);
+  await srcSettings.set('derbynext-club', 'cub-scouts');
 
-  const res = await setPreferences(db, prefs);
-  assert.deepEqual(res, { ok: true });
-  // Settings are a snapshot: see what setPreferences wrote
-  settings = await Settings.load(db);
-  assert.equal(settings.boolean('use-subgroups'), true);
-  assert.equal(settings.laneCount(), 4);
+  await src.run("INSERT INTO Classes (classid, class, constituents, rankids, ntrophies, sortorder) VALUES (10, 'Tigers', '', '', 2, 1)");
+  await src.run("INSERT INTO Classes (classid, class, constituents, rankids, ntrophies, sortorder) VALUES (20, 'Wolves', '', '', 3, 2)");
+  await src.run("INSERT INTO Classes (classid, class, constituents, rankids, durable, ntrophies, sortorder) VALUES (30, 'All Cubs', '10,20', '', 1, 3, 3)");
+  await src.run('INSERT INTO Ranks (rankid, rank, classid, ntrophies, sortorder) VALUES (100, \'Tiger Cubs\', 10, -1, 1)');
+  await src.run('INSERT INTO Ranks (rankid, rank, classid, ntrophies, sortorder) VALUES (101, \'Tiger Other\', 10, -1, 2)');
+  await src.run('INSERT INTO Ranks (rankid, rank, classid, ntrophies, sortorder) VALUES (200, \'Wolves\', 20, -1, 1)');
+  await src.run("INSERT INTO Partitions (partitionid, name, rankid, sortorder) VALUES (1, 'Tigers', 100, 1)");
+  await src.run("INSERT INTO Partitions (partitionid, name, rankid, sortorder) VALUES (2, 'Wolves', 200, 2)");
 
-  const classes = await db.all<{ classid: number; class: string; ntrophies: number; constituents: string }>(
-    'SELECT classid, class, ntrophies, constituents FROM Classes ORDER BY classid',
+  const oldWinner = await insertNewRacer(src, { firstname: 'Old', lastname: 'Champ', partition: 'Tigers' }, () => {});
+  await src.run("INSERT INTO Awards (awardid, awardname, awardtypeid, classid, rankid, racerid, sort) VALUES (50, 'Best Tiger', 1, 10, 0, :w, 1)", { w: oldWinner });
+  await src.run("INSERT INTO Awards (awardid, awardname, awardtypeid, classid, rankid, racerid, sort) VALUES (51, 'One-Off Sparkles', 6, 0, 0, :w, 2)", { w: oldWinner });
+  await src.run('INSERT INTO BallotAwards (ballotid, awardid, depth) VALUES (1, 50, 2)');
+
+  const { db: dst, settings: dstInit } = await openTestDb();
+  await dstInit.set('derbynext-event', 'Pack 153 2027');
+
+  const summary = await copyRaceSetup(dst, src);
+  assert.equal(summary.groups, 3);
+  assert.equal(summary.awards, 1, 'ad-hoc awards are not copied');
+
+  const dstSettings = await Settings.load(dst);
+  assert.equal(dstSettings.string('derbynext-event', ''), 'Pack 153 2027', 'destination event name is preserved');
+  assert.equal(dstSettings.boolean('use-subgroups'), true);
+  assert.equal(dstSettings.laneCount(), 4);
+  assert.equal(Number(await dst.value<number>('SELECT COUNT(*) FROM RegistrationInfo')), 0, 'racers are not copied');
+
+  const classes = await dst.all<{ classid: number; class: string; ntrophies: number; constituents: string }>(
+    'SELECT classid, class, ntrophies, constituents FROM Classes ORDER BY sortorder',
   );
   assert.equal(classes.length, 3);
   assert.equal(classes[0].class, 'Tigers');
@@ -56,23 +63,22 @@ test('preferences.ts handles SIMPLE, AGGREGATE, SEGMENT, AWARD, and settings', a
   assert.equal(classes[2].class, 'All Cubs');
   assert.equal(classes[2].constituents, `${classes[0].classid},${classes[1].classid}`);
 
-  const ranks = await db.all<{ rank: string }>('SELECT rank FROM Ranks ORDER BY rankid');
-  assert.deepEqual(ranks.map((r) => r.rank), ['Tiger Cubs', 'Tiger Other', 'Wolves']);
-
-  const awards = await db.all<{ awardname: string }>('SELECT awardname FROM Awards');
-  assert.deepEqual(awards.map((a) => a.awardname), ['Best Tiger']);
+  const awards = await dst.all<{ awardid: number; awardname: string; classid: number; racerid: number }>('SELECT awardid, awardname, classid, racerid FROM Awards');
+  assert.equal(awards.length, 1);
+  assert.equal(awards[0].awardname, 'Best Tiger');
+  assert.equal(awards[0].classid, classes[0].classid);
+  assert.equal(awards[0].racerid, 0, 'award winner is cleared');
+  assert.equal(await dst.value<number>('SELECT depth FROM BallotAwards WHERE awardid = :id', { id: awards[0].awardid }), 2);
 });
 
-test('preferences.ts handles SEGMENT with sortorder and rejects duplicate segment', async () => {
-  const { db } = await openTestDb();
-  const okRes = await setPreferences(db, 'SEGMENT 1 = Lions\nSEGMENT 2 = Bears\n');
-  assert.deepEqual(okRes, { ok: true });
-  const parts = await db.all<{ name: string; sortorder: number }>('SELECT name, sortorder FROM Partitions ORDER BY sortorder');
-  assert.deepEqual(parts.map((p) => [p.name, p.sortorder]), [['Lions', 1], ['Bears', 2]]);
-
-  const dupRes = await setPreferences(db, 'SEGMENT = Lions\n');
-  assert.equal(dupRes.ok, false);
-  if (!dupRes.ok) assert.equal(dupRes.code, 'division-exists');
+test('copyRaceSetup refuses when destination race already has racers', async () => {
+  const { db: src } = await openTestDb();
+  const { db: dst } = await openTestDb();
+  await insertNewRacer(dst, { firstname: 'Existing', lastname: 'Racer', partition: 'Lions' }, () => {});
+  await assert.rejects(
+    () => copyRaceSetup(dst, src),
+    (err: unknown) => (err as { code?: string }).code === 'has-racers',
+  );
 });
 
 test('the DerbyNet history reader formats actions and tracks the model', () => {

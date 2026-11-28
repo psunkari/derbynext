@@ -1,174 +1,13 @@
-// Settings & Schedule page client module for DerbyNext.
+// Timer connection & simulation controls (Track Timer on This Computer + Simulated Timer),
+// rendered on the unified Timer hub (/timer-test).
 
-import type { LiveRoundSummary, SettingsResponse } from './types.ts';
+import type { SettingsResponse } from './types.ts';
 
 export function initSettingsPage(showToast: (msg: string) => void): void {
-  const root = document.getElementById('dn-settings-root');
-  if (!root) return;
+  const localForm = document.getElementById('dn-local-timer-form');
+  const simForm = document.getElementById('dn-sim-form');
+  if (!localForm && !simForm) return;
 
-  const roundsEl = document.getElementById('dn-settings-rounds');
-  const lanesNeeded = document.getElementById('dn-settings-lanes-needed');
-  const lanesQuick = document.getElementById('dn-settings-lanes-quick') as HTMLInputElement | null;
-  const lanesSave = document.getElementById('dn-settings-lanes-save') as HTMLButtonElement | null;
-  let laneCount = 0;
-
-  const populateForm = (data: SettingsResponse): void => {
-    laneCount = data.laneCount;
-    if (lanesNeeded) lanesNeeded.hidden = data.laneCount > 0;
-  };
-
-  const handleScheduleAction = async (
-    url: string,
-    roundid: number,
-    successMsg: string,
-    button: HTMLButtonElement,
-  ): Promise<void> => {
-    button.disabled = true;
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ roundid }),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { message?: string };
-        showToast(errData.message ?? 'Schedule action failed.');
-        return;
-      }
-      await loadSettings();
-      showToast(successMsg);
-    } catch {
-      showToast('Network error updating schedule.');
-    } finally {
-      button.disabled = false;
-    }
-  };
-
-  const renderRounds = (rounds: LiveRoundSummary[]): void => {
-    if (!roundsEl) return;
-    roundsEl.replaceChildren();
-
-    if (rounds.length === 0) {
-      const empty = document.createElement('div');
-      empty.style.color = 'var(--dn-muted)';
-      empty.style.fontSize = '13px';
-      empty.textContent = 'No rounds configured.';
-      roundsEl.appendChild(empty);
-      return;
-    }
-
-    for (const r of rounds) {
-      const row = document.createElement('div');
-      row.style.display = 'flex';
-      row.style.alignItems = 'center';
-      row.style.justifyContent = 'space-between';
-      row.style.gap = '12px';
-      row.style.padding = '10px 12px';
-      row.style.borderRadius = '8px';
-      row.style.background = 'var(--dn-bg)';
-      row.style.border = '1px solid var(--dn-border)';
-
-      const info = document.createElement('div');
-      info.style.minWidth = '0';
-
-      const title = document.createElement('div');
-      title.style.fontWeight = '600';
-      title.style.fontSize = '14px';
-      title.textContent = r.roundName || r.className || `Round ${r.round}`;
-
-      const meta = document.createElement('div');
-      meta.className = 'dn-mono';
-      meta.style.fontSize = '12px';
-      meta.style.color = 'var(--dn-muted)';
-      meta.textContent = `${r.passedCount}/${r.rosterSize} passed · ${r.heatsScheduled} heats`;
-
-      info.append(title, meta);
-      row.appendChild(info);
-
-      if (r.heatsScheduled === 0) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'dn-btn dn-btn-primary';
-        btn.textContent = 'Generate Schedule';
-        if (laneCount <= 0) {
-          btn.disabled = true;
-          btn.title = 'Set the number of lanes first';
-        }
-        btn.addEventListener('click', () => {
-          void handleScheduleAction('api/schedule/generate', r.roundid, 'Schedule generated', btn);
-        });
-        row.appendChild(btn);
-      } else if (r.heatsScheduled > 0 && r.heatsRun === 0) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'dn-btn';
-        btn.textContent = 'Unschedule';
-        btn.addEventListener('click', () => {
-          void handleScheduleAction('api/schedule/unschedule', r.roundid, 'Schedule cleared', btn);
-        });
-        row.appendChild(btn);
-      } else {
-        const status = document.createElement('span');
-        status.className = 'dn-pill dn-mono';
-        status.style.fontSize = '11px';
-        status.textContent = `${r.heatsRun} run`;
-        row.appendChild(status);
-      }
-
-      roundsEl.appendChild(row);
-    }
-  };
-
-  const applySettings = (data: SettingsResponse): void => {
-    populateForm(data);
-    renderRounds(data.rounds);
-    populateSim(data);
-    populateLocal(data);
-  };
-
-  const loadSettings = async (): Promise<void> => {
-    try {
-      const res = await fetch('api/settings');
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { message?: string };
-        showToast(errData.message ?? 'Failed to load settings.');
-        return;
-      }
-      const data = (await res.json()) as SettingsResponse;
-      applySettings(data);
-    } catch {
-      showToast('Network error loading settings.');
-    }
-  };
-
-  lanesSave?.addEventListener('click', async () => {
-    const n = Number(lanesQuick?.value ?? 0);
-    if (!Number.isInteger(n) || n < 1 || n > 12) {
-      showToast('Enter a number of lanes from 1 to 12.');
-      return;
-    }
-    lanesSave.disabled = true;
-    try {
-      const res = await fetch('api/settings', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ laneCount: n }),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { message?: string };
-        showToast(errData.message ?? 'Failed to set lanes.');
-        return;
-      }
-      applySettings((await res.json()) as SettingsResponse);
-      showToast(`Track set to ${n} lanes`);
-    } catch {
-      showToast('Network error saving settings.');
-    } finally {
-      lanesSave.disabled = false;
-    }
-  });
-
-  // ---- The timer on this computer: saved as soon as anything changes ----
   const local = {
     enabled: document.getElementById('dn-local-timer-enabled') as HTMLInputElement | null,
     label: document.getElementById('dn-local-timer-enabled-label'),
@@ -187,6 +26,21 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
       return o;
     }));
     el.value = value;
+  };
+
+  const applySettings = (data: SettingsResponse): void => {
+    populateSim(data);
+    populateLocal(data);
+  };
+
+  const loadSettings = async (): Promise<void> => {
+    try {
+      const res = await fetch('api/settings');
+      if (!res.ok) return;
+      applySettings((await res.json()) as SettingsResponse);
+    } catch {
+      // Ignore transient network errors
+    }
   };
 
   function populateLocal(data: SettingsResponse): void {
@@ -211,7 +65,6 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
       local.status.textContent = msg;
       local.status.hidden = msg === '';
     }
-    // While it's looking, check back now and then
     if (t.enabled && t.state !== 'connected') {
       localRefresh ??= window.setInterval(() => void loadSettings(), 3000);
     } else if (localRefresh !== null) {
@@ -246,13 +99,13 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
   });
   local.port?.addEventListener('change', () => void saveLocal({ port: local.port!.value }, 'Saved'));
   local.model?.addEventListener('change', () => void saveLocal({ model: local.model!.value }, 'Saved'));
-  document.getElementById('dn-local-timer-form')?.addEventListener('submit', (e) => e.preventDefault());
+  localForm?.addEventListener('submit', (e) => e.preventDefault());
 
-  // ---- Simulated timer: saved as soon as anything changes ----
   const sim = {
     enabled: document.getElementById('dn-sim-enabled') as HTMLInputElement | null,
     label: document.getElementById('dn-sim-enabled-label'),
     notice: document.getElementById('dn-sim-notice'),
+    details: document.getElementById('dn-sim-details') as HTMLDetailsElement | null,
     start: document.getElementById('dn-sim-start') as HTMLSelectElement | null,
     delay: document.getElementById('dn-sim-delay') as HTMLInputElement | null,
     min: document.getElementById('dn-sim-min') as HTMLInputElement | null,
@@ -266,6 +119,7 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
     if (!t || !sim.enabled) return;
     sim.enabled.checked = t.enabled;
     if (sim.label) sim.label.textContent = t.enabled ? 'On' : 'Off';
+    if (sim.details && t.enabled) sim.details.open = true;
     if (sim.start) sim.start.value = t.start;
     if (sim.delay) sim.delay.value = String(t.delay);
     if (sim.min) sim.min.value = String(t.minTime);
@@ -319,7 +173,7 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
   numberField(sim.max, 'maxTime');
   numberField(sim.dnf, 'dnfRate', 100);
   numberField(sim.tie, 'tieRate', 100);
-  document.getElementById('dn-sim-form')?.addEventListener('submit', (e) => e.preventDefault());
+  simForm?.addEventListener('submit', (e) => e.preventDefault());
 
   void loadSettings();
 }

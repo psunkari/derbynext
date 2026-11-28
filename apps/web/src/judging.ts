@@ -164,7 +164,7 @@ export function initJudgingPage(_toast?: (msg: string) => void): void {
             h('p.dn-kiosk-hint', null, 'Tap a car to give it an award.'), galleryHolder)),
         h('div.dn-stack', null,
           h('div.dn-card.dn-stack', null,
-            h('div.dn-page-head', null, h('h2.dn-section-title', null, 'Awards'), h('a.dn-btn', { href: 'awards-editor' }, 'Set Up Awards')),
+            h('h2.dn-section-title', null, 'Awards'),
             regular.length ? h('div.dn-list', null, regular.map(awardRow)) : h('p.dn-kiosk-hint', null, 'No judged awards yet.'),
             awards.some((a) => a.adhoc) ? [h('div.dn-section-label', null, 'Special awards'),
               h('div.dn-list', null, awards.filter((a) => a.adhoc).map((a) => {

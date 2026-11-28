@@ -13,8 +13,11 @@ interface PlanState {
   racers: Record<string, number>;
   phones?: 'everyone' | 'ours';
 }
+interface CopyableRace { id: string; label: string }
 interface PlanReply {
   plan: PlanState; clubs: Club[]; designAwards?: string[]; estimate: { heatSeconds: number; measured: boolean };
+  totalRacers?: number;
+  copyableRaces?: CopyableRace[];
   /** A hosted race: its time zone, and the ones to choose from, plus its race date. */
   hosted?: { timeZone: string; timeZones: string[]; raceDate?: string };
 }
@@ -210,7 +213,56 @@ export async function initPlanPage(): Promise<void> {
   drawScoring();
   const card = (title: string, ...children: (HTMLElement | null)[]) =>
     h('section.dn-card.dn-stack', null, h('h2.dn-section-title', null, title), ...children);
+
+  let copyCard: HTMLElement | null = null;
+  if ((reply.totalRacers ?? 0) === 0) {
+    const copyable = reply.copyableRaces ?? [];
+    const srcSel = copyable.length
+      ? select(copyable.map((r): [string, string] => [r.id, r.label]), copyable[0]!.id)
+      : null;
+    const fileIn = h('input', { type: 'file', accept: '.sqlite,.db,.zip', hidden: true });
+    fileIn.addEventListener('change', () => {
+      const f = fileIn.files?.[0];
+      fileIn.value = '';
+      if (!f) return;
+      const fd = new FormData();
+      fd.set('file', f, f.name);
+      void fetch('api/race/copy-setup', { method: 'POST', body: fd })
+        .then(async (r) => {
+          const d = await r.json() as { ok?: boolean; groups?: number; awards?: number; message?: string };
+          if (!r.ok || !d.ok) throw new Error(d.message || 'Could not copy setup.');
+          toast(`Copied ${plural(d.groups ?? 0, 'group')} and ${plural(d.awards ?? 0, 'award')}`);
+          setTimeout(() => location.reload(), 600);
+        })
+        .catch(failed);
+    });
+    copyCard = h('section.dn-card.dn-stack', null,
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px' },
+        h('div', null,
+          h('strong', null, 'Have last year’s race?'),
+          h('div.dn-kiosk-hint', null, 'Copy groups, custom awards, scenes, and track settings in one step (no racers or results).')),
+        h('div.dn-toolbar', null,
+          srcSel,
+          srcSel ? h('button.dn-btn', { type: 'button', onclick: () => {
+            void fetch('api/race/copy-setup', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ source: srcSel.value }),
+            })
+              .then(async (r) => {
+                const d = await r.json() as { ok?: boolean; groups?: number; awards?: number; message?: string };
+                if (!r.ok || !d.ok) throw new Error(d.message || 'Could not copy setup.');
+                toast(`Copied ${plural(d.groups ?? 0, 'group')} and ${plural(d.awards ?? 0, 'award')}`);
+                setTimeout(() => location.reload(), 600);
+              })
+              .catch(failed);
+          } }, 'Copy Setup') : null,
+          h('button.dn-btn', { type: 'button', onclick: () => fileIn.click() }, 'From .zip / .sqlite…'),
+          fileIn)));
+  }
+
   clear(root,
+    copyCard,
     card('Who is racing?', clubPick, field('What is the event called?', eventName),
       raceDate ? field('When is the race?', raceDate, 'Photos, videos and sign-ups are deleted 30 days after the race date.') : null,
       timeZone ? field('Which time zone is the race in?', timeZone) : null),
@@ -219,14 +271,17 @@ export async function initPlanPage(): Promise<void> {
         const b = h('button.dn-btn', { type: 'button' }, 'Add');
         b.addEventListener('click', addGroup);
         return b;
-      })())),
+      })()),
+      h('p.dn-kiosk-hint', null, 'Need subgroups, Grand Finals, or custom group labels? ',
+        h('a', { href: 'racing-groups', style: 'color:var(--dn-link)' }, 'Advanced Groups & Finals'), '.')),
     card('The track', field('How many lanes?', lanes), h('div', null, h('div.dn-field-label', null, 'Where is the timer?'), timerPick)),
     card('Phones at the race', h('div', null, h('div.dn-field-label', null, 'Whose phones can reach DerbyNext?'), phonesPick),
       h('p.dn-kiosk-hint', null, 'Volunteers’ phones (Mobile Check-In, the finish line, judging) work either way. You can change this later on the Families page.')),
     card('Racing', field('Each car races', runs), h('div', null, h('div.dn-field-label', null, 'Who wins?'), scoringPick, noTimerNote)),
     card('Trophies', h('div.dn-form-row', null, field('For the fastest in each group', groupTrophies), field('For the fastest overall', overallTrophies)),
       h('div', null, h('div.dn-field-label', null, 'Design awards (judges pick the winners)'), designPick),
-      h('p.dn-kiosk-hint', null, 'Trophies for the fastest come from the results by themselves. Other awards are on Set Up Awards.')),
+      h('p.dn-kiosk-hint', null, 'Trophies for the fastest come from the results by themselves. Manage or add custom awards on ',
+        h('a', { href: 'awards?tab=setup', style: 'color:var(--dn-link)' }, 'Awards'), '.')),
     h('section.dn-card.dn-stack.dn-plan-summary', null, howLong, h('div.dn-toolbar', null, save, h('a.dn-btn', { href: './' }, 'Cancel'))));
   drawGroups();
   drawRuns();

@@ -1,16 +1,24 @@
 // Modern DerbyNext HTML shell: responsive navigation sidebar, header with
-// live SSE/timer status pills, and role-aware phase grouping.
+// live SSE/timer status pills, and role-aware hub grouping.
 
 import { basePath, currentRace } from '../http/race-context.ts';
 import { html, trusted } from '../http/html.ts';
 import type { Html } from '../http/html.ts';
+import type { PageContext } from '../pages/pages.ts';
 import { Permission } from '../session/permissions.ts';
 
 const RACE_ROLE_LABEL = { owner: 'Owner', coordinator: 'Coordinator', crew: 'Crew' } as const;
 const DEVICE_LABEL = { display: 'Display', timer: 'Timer', photo: 'Photo station' } as const;
-import type { PageContext } from '../pages/pages.ts';
 
 const ANYONE = -1;
+const STAFF_PERMS =
+  Permission.SetUp |
+  Permission.ControlRace |
+  Permission.CheckInRacers |
+  Permission.PresentAwards |
+  Permission.EditAwards |
+  Permission.Judging |
+  Permission.AssignRacerImage;
 
 export interface NavItem {
   id: string;
@@ -20,6 +28,8 @@ export interface NavItem {
   permission: number;
   /** Only at a hosted race. */
   hosted?: boolean;
+  /** Only at a local/desktop race. */
+  localOnly?: boolean;
   /** At a hosted race, called this instead. */
   hostedLabel?: string;
 }
@@ -31,65 +41,85 @@ export interface NavGroup {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    phase: 'Before Race',
+    phase: 'Prepare',
     items: [
-      { id: 'plan', label: 'Plan the Race', desc: 'Club, groups, lanes & timer', href: 'plan', permission: Permission.SetUp },
-      { id: 'racing-groups', label: 'Groups', desc: 'Groups, order & trophies', href: 'racing-groups', permission: Permission.SetUp },
-      { id: 'checkin', label: 'Check-In', desc: 'Check in cars', href: 'checkin', permission: Permission.CheckInRacers },
+      { id: 'home', label: 'Home', desc: 'Readiness & 6-step checklist', href: './', permission: STAFF_PERMS },
+      { id: 'plan', label: 'Plan the Race', desc: 'Club, groups, lanes & trophies', href: 'plan', permission: Permission.SetUp },
+      { id: 'checkin', label: 'Check-In', desc: 'Roster, family sign-up & check-in', href: 'checkin', permission: Permission.CheckInRacers },
       { id: 'photos', label: 'Photos', desc: 'Racer and car photos', href: 'photos', permission: Permission.AssignRacerImage },
-      { id: 'awards-editor', label: 'Set Up Awards', desc: 'Design & other awards', href: 'awards-editor', permission: Permission.EditAwards },
+      { id: 'timer-test', label: 'Timer', desc: 'USB, browser & simulated timer', href: 'timer-test', permission: Permission.ControlRace },
     ],
   },
   {
-    phase: 'During Race',
+    phase: 'Race & Awards',
     items: [
-      { id: 'coordinator', label: 'Race Console', desc: 'Run heats & the timer', href: 'coordinator', permission: Permission.ControlRace },
-      { id: 'playlist', label: 'Racing Order', desc: 'Which group races when', href: 'playlist', permission: Permission.SetUp },
-      { id: 'kiosk-dashboard', label: 'Screens', desc: 'TVs, projectors & tablets', href: 'kiosk-dashboard', permission: Permission.PresentAwards },
-      { id: 'judging', label: 'Judging', desc: 'Design awards', href: 'judging', permission: Permission.Judging },
-      { id: 'vote', label: 'Vote', desc: 'The award ballot', href: 'vote', permission: ANYONE },
-      { id: 'ondeck', label: 'Up Next', desc: 'Who races soon', href: 'ondeck', permission: ANYONE },
-      { id: 'racer-results', label: 'Racer Times', desc: 'Every heat, racer by racer', href: 'racer-results', permission: Permission.ViewRaceResults },
+      { id: 'coordinator', label: 'Race Console', desc: 'Run heats & autopilot', href: 'coordinator', permission: Permission.ControlRace },
+      { id: 'kiosk-dashboard', label: 'Screens', desc: 'TVs, projectors & scenes', href: 'kiosk-dashboard', permission: Permission.PresentAwards },
+      { id: 'awards', label: 'Awards', desc: 'Set up, judge, vote & present', href: 'awards', permission: Permission.PresentAwards | Permission.EditAwards | Permission.Judging },
+      { id: 'standings', label: 'Results', desc: 'Standings, export & print', href: 'standings', permission: Permission.ViewRaceResults },
     ],
   },
   {
-    phase: 'After Race',
+    phase: 'Manage',
     items: [
-      { id: 'awards-presentation', label: 'Present Awards', desc: 'Reveal winners', href: 'awards', permission: Permission.PresentAwards },
-      { id: 'standings', label: 'Results', desc: 'Who placed where', href: 'standings', permission: Permission.ViewRaceResults },
-      { id: 'export', label: 'Download Results', desc: 'Excel, CSV & backup', href: 'export', permission: Permission.ViewRaceResults },
-      { id: 'history', label: 'Race Log', desc: 'What happened & lane fairness', href: 'history', permission: Permission.CheckInRacers },
-    ],
-  },
-  {
-    phase: 'Tools',
-    items: [
-      { id: 'timer-test', label: 'Timer Test', desc: 'Test heats & timer log', href: 'timer-test', permission: Permission.ControlRace },
-      { id: 'timer', label: 'Browser Timer', desc: 'Timer over USB here', href: 'timer', permission: Permission.SetUp | Permission.TimerMessage },
-      { id: 'replay', label: 'Instant Replay', desc: 'Record & replay heats', href: 'replay', permission: Permission.ControlRace },
-      { id: 'print', label: 'Printing', desc: 'Car tags & certificates', href: 'print', permission: Permission.AssignRacerImage },
-      { id: 'setup', label: 'Race Files', hostedLabel: 'Backups', desc: 'New race, backups & last year', href: 'setup', permission: Permission.SetUp },
-      { id: 'settings', label: 'Settings', desc: 'Every setting', href: 'settings', permission: Permission.SetUp },
-      { id: 'people', label: 'People', desc: 'Who helps run the race', href: 'people', permission: Permission.SetUp, hosted: true },
-      { id: 'devices', label: 'Devices', desc: 'Screens, timer & photo stations', href: 'devices', permission: Permission.SetUp, hosted: true },
-      { id: 'about', label: 'About', desc: 'Server & URLs', href: 'about', permission: ANYONE },
+      { id: 'people', label: 'People & Devices', desc: 'Volunteers & paired stations', href: 'people', permission: Permission.SetUp, hosted: true },
+      { id: 'access', label: 'Team & Access', desc: 'Wi-Fi QR codes & passwords', href: 'access', permission: Permission.SetUp, localOnly: true },
+      { id: 'setup', label: 'Race Files', hostedLabel: 'Backups', desc: 'Switch races, .zip & copy setup', href: 'setup', permission: Permission.SetUp },
+      { id: 'settings', label: 'Settings', desc: 'Advanced track & scoring rules', href: 'settings', permission: Permission.SetUp },
     ],
   },
 ];
 
-export function visibleNavGroups(ctx: PageContext): NavGroup[] {
-  const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
-  const isHosted = currentRace() !== undefined;
+export const SECONDARY_NAV_ITEMS: NavItem[] = [
+  { id: 'ondeck', label: 'Up Next', desc: 'Who races soon', href: 'ondeck', permission: ANYONE },
+  { id: 'racer-results', label: 'Racer Times', desc: 'Every heat, racer by racer', href: 'racer-results', permission: Permission.ViewRaceResults },
+  { id: 'vote', label: 'Vote', desc: 'Audience award ballot', href: 'vote', permission: ANYONE },
+  { id: 'print', label: 'Printing', desc: 'Car tags & certificates', href: 'print', permission: Permission.AssignRacerImage },
+  { id: 'export', label: 'Download Results', desc: 'Excel, PDF, CSV & .zip', href: 'export', permission: Permission.ViewRaceResults },
+  { id: 'history', label: 'Race Log', desc: 'Events & lane fairness', href: 'history', permission: Permission.CheckInRacers },
+  { id: 'replay', label: 'Instant Replay', desc: 'Record & replay heats', href: 'replay', permission: Permission.ControlRace },
+  { id: 'about', label: 'About', desc: 'Server & venue URLs', href: 'about', permission: ANYONE },
+];
+
+function filterItems(items: NavItem[], perms: number, isHosted: boolean): NavItem[] {
   const may = (p: number) => p === ANYONE || (perms & p) !== 0;
-  return NAV_GROUPS.map((g) => ({
-    phase: g.phase,
-    items: g.items.filter((item) => {
+  return items
+    .filter((item) => {
+      if (item.hosted && !isHosted) return false;
+      if (item.localOnly && isHosted) return false;
       const reqPerm = isHosted && item.id === 'export' ? Permission.CheckInRacers
         : isHosted && item.id === 'ondeck' ? Permission.ViewRaceResults
         : item.permission;
-      return may(reqPerm) && (!item.hosted || isHosted);
-    }).map((item) => (item.hostedLabel && isHosted ? { ...item, label: item.hostedLabel } : item)),
+      return may(reqPerm);
+    })
+    .map((item) => (item.hostedLabel && isHosted ? { ...item, label: item.hostedLabel } : item));
+}
+
+export function visibleNavGroups(ctx: PageContext): NavGroup[] {
+  const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+  const isHosted = currentRace() !== undefined;
+  const isStaff = (perms & STAFF_PERMS) !== 0;
+  if (!isStaff) {
+    const guestItems = filterItems([
+      { id: 'home', label: 'Home', desc: 'Race home', href: './', permission: ANYONE },
+      { id: 'standings', label: 'Results', desc: 'Who placed where', href: 'standings', permission: Permission.ViewRaceResults },
+      { id: 'ondeck', label: 'Up Next', desc: 'Who races soon', href: 'ondeck', permission: ANYONE },
+      { id: 'racer-results', label: 'Racer Times', desc: 'Every heat, racer by racer', href: 'racer-results', permission: Permission.ViewRaceResults },
+      { id: 'vote', label: 'Vote', desc: 'The award ballot', href: 'vote', permission: ANYONE },
+      { id: 'about', label: 'About', desc: 'Server & URLs', href: 'about', permission: ANYONE },
+    ], perms, isHosted);
+    return guestItems.length ? [{ phase: 'Race', items: guestItems }] : [];
+  }
+  return NAV_GROUPS.map((g) => ({
+    phase: g.phase,
+    items: filterItems(g.items, perms, isHosted),
   })).filter((g) => g.items.length > 0);
+}
+
+export function visibleMoreNavItems(ctx: PageContext): NavItem[] {
+  const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+  if ((perms & STAFF_PERMS) === 0) return [];
+  return filterItems(SECONDARY_NAV_ITEMS, perms, currentRace() !== undefined);
 }
 
 export interface ShellOptions {
@@ -100,11 +130,6 @@ export interface ShellOptions {
   kioskOnly?: boolean;
 }
 
-/**
- * Light or dark, before the page draws (so it never flashes light): the
- * choice this browser saved (dn-theme: auto, light or dark), auto following
- * the device. The header's switch changes it (apps/web/src/theme.ts).
- */
 const THEME_SCRIPT = `<script>(function () {
   var pref = 'auto';
   try { pref = localStorage.getItem('dn-theme') || 'auto'; } catch (e) {}
@@ -115,6 +140,8 @@ const THEME_SCRIPT = `<script>(function () {
 
 export function renderShell(ctx: PageContext, opts: ShellOptions, body: Html): Html {
   const groups = opts.kioskOnly ? [] : visibleNavGroups(ctx);
+  const moreItems = opts.kioskOnly ? [] : visibleMoreNavItems(ctx);
+  const moreActive = moreItems.some((item) => item.id === opts.activeNav);
   const roleLabel = ctx.session.role || 'Guest';
   const account = ctx.session.account;
   const practicing = ctx.settings.string('derbynext-practice', '') === 'on';
@@ -151,7 +178,9 @@ ${opts.kioskOnly ? body : html`<div class="dn-app">
     <div class="dn-pills">
       ${opts.dark ? '' : html`<button id="dn-theme-btn" class="dn-theme-btn" type="button" aria-label="Light or dark"></button>`}
       <span id="dn-sse-pill" class="dn-pill"><span class="dn-dot"></span><span>Connecting</span></span>
-      <span id="dn-timer-pill" class="dn-pill"><span class="dn-dot"></span><span>Timer</span></span>
+      ${may(Permission.ControlRace)
+        ? html`<a id="dn-timer-pill" href="timer-test" class="dn-pill" style="text-decoration:none;color:inherit;"><span class="dn-dot"></span><span>Timer</span></a>`
+        : html`<span id="dn-timer-pill" class="dn-pill"><span class="dn-dot"></span><span>Timer</span></span>`}
     </div>
   </header>
   <div class="dn-body">
@@ -161,6 +190,10 @@ ${opts.kioskOnly ? body : html`<div class="dn-app">
           <div class="dn-nav-label">${g.phase}</div>
           ${g.items.map((item) => html`<a href="${item.href}" class="dn-nav-link${item.id === opts.activeNav ? ' active' : ''}">${item.label}</a>`)}
         </div>`)}
+        ${moreItems.length ? html`<details class="dn-nav-group"${moreActive ? trusted(' open') : ''}>
+          <summary class="dn-nav-label" style="cursor:pointer;user-select:none;">More views &amp; tools</summary>
+          ${moreItems.map((item) => html`<a href="${item.href}" class="dn-nav-link${item.id === opts.activeNav ? ' active' : ''}">${item.label}</a>`)}
+        </details>` : ''}
       </nav>
       <div class="dn-sidebar-footer">
         ${ctx.session.device && !account ? html`<span>${DEVICE_LABEL[ctx.session.device.kind]}: ${ctx.session.device.name}</span>

@@ -147,18 +147,18 @@ test('end-to-end Playwright flow across modern DerbyNext UI', async () => {
   const visibleRows = await page.locator('.dn-checkin-table tbody tr').count();
   assert.equal(visibleRows, 1);
 
-  // 4. Settings & Schedule UI: set 4 lanes & generate Round 1 schedule
+  // 4. Settings UI: set 4 lanes on Track card
   await page.goto(new URL('settings', baseUrl).toString(), { waitUntil: 'networkidle' });
-  await page.waitForSelector('#dn-settings-rounds button');
-  await page.fill('#dn-settings-lanes-quick', '4');
-  await page.click('#dn-settings-lanes-save');
+  const lanesInput = page.locator('#dn-settings-more label', { hasText: 'Lanes on the track' }).locator('input');
+  await lanesInput.waitFor();
+  await lanesInput.fill('4');
+  await lanesInput.dispatchEvent('change');
   await page.waitForSelector('.dn-toast');
 
-  await page.locator('#dn-settings-rounds button', { hasText: 'Generate Schedule' }).first().click();
-  await page.waitForSelector('#dn-settings-rounds button:has-text("Unschedule")');
-
-  // 5. Race Console UI: select round, start racing, enter Heat 1 results
+  // 5. Race Console UI: schedule Round 1, start racing, enter Heat 1 results
   await page.goto(new URL('coordinator', baseUrl).toString(), { waitUntil: 'networkidle' });
+  await page.locator('#dn-coord-rounds-manager button', { hasText: 'Schedule' }).first().click();
+  await page.locator('dialog button', { hasText: 'Make Schedule' }).click();
   await page.locator('#dn-coord-rounds-manager button', { hasText: 'Race' }).first().click();
   await page.waitForFunction(
     () => document.getElementById('dn-coord-heat-title')?.textContent?.includes('Heat 1 of 4'),

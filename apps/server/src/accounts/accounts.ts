@@ -180,6 +180,12 @@ export class Accounts {
     return row ? { id, email: row.email, name: row.name } : null;
   }
 
+  async byEmail(email: string): Promise<Account | null> {
+    const row = (await this.#q<{ account_id: string; email: string; name: string }>(
+      `SELECT account_id, email, name FROM ${DATA_SCHEMA}.accounts WHERE email = $1`, [email.trim()]))[0];
+    return row ? { id: Number(row.account_id), email: row.email, name: row.name } : null;
+  }
+
   /**
    * Emails a sign-in link (a new account is made only when it's used). The
    * same reply whether or not the address has an account, so the form can't

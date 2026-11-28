@@ -1,6 +1,7 @@
 // Modernized DerbyNext pages served at clean URLs (/, /login, /kiosk/now-racing),
 // built on the shared design system and ES2020 TypeScript client bundle.
 
+import { isAbsolute, resolve } from 'node:path';
 import { currentRace } from '../http/race-context.ts';
 import { racePath } from '../http/race-context.ts';
 import { rolePasswordsHosted } from '../accounts/race-access.ts';
@@ -9,7 +10,7 @@ import type { IncomingMessage } from 'node:http';
 import type { AppContext } from '../app-context.ts';
 import { escapeHtml, html } from '../http/html.ts';
 import { loadSession, openSessionDatabase } from '../http/middleware.ts';
-import { sendHtml } from '../http/router.ts';
+import { BodyTooLargeError, sendHtml, toJson } from '../http/router.ts';
 import type { Router } from '../http/router.ts';
 import { preferredUrls } from '../http/server-urls.ts';
 import { printablesBody } from './modern-print.ts';
@@ -17,7 +18,10 @@ import { loadPdfkit } from '../printables/pdfkit-surface.ts';
 import { Permission } from '../session/permissions.ts';
 import { renderShell, visibleNavGroups } from '../ui/shell.ts';
 import { renderSiteShell } from '../ui/site-shell.ts';
-import { purposeToken } from '../session/mobile-checkin-token.ts';
+import { mobileCheckinToken, purposeToken } from '../session/mobile-checkin-token.ts';
+import { hashPassword } from '../session/password.ts';
+import { defaultRoles, writeDerbyNextConfig } from '../setup/installation.ts';
+import { settingsLocked } from '../domain/setup-details.ts';
 import { version } from '../version.ts';
 import { TypedDb } from '../db/typed-db.ts';
 import { checklist } from '../domain/checklist.ts';
@@ -394,14 +398,21 @@ export function registerModernPages(router: Router, app: AppContext): void {
       return;
     }
 
+    const mayExport = (perms & (hosted() ? Permission.CheckInRacers : Permission.ViewRaceResults)) !== 0;
+    const mayPrint = (perms & Permission.AssignRacerImage) !== 0;
     const body = html`
       <div id="dn-standings-root" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
           <div>
-            <div style="font-size:12px;color:var(--dn-muted);">After Race</div>
+            <div style="font-size:12px;color:var(--dn-muted);">Race &amp; Awards</div>
             <h1 style="margin:4px 0 0;font-size:22px;">Results</h1>
           </div>
-          <select id="dn-standings-category" class="dn-select" style="width:auto;min-width:220px;"></select>
+          <div class="dn-toolbar">
+            <select id="dn-standings-category" class="dn-select" style="width:auto;min-width:200px;"></select>
+            <a class="dn-btn" href="racer-results">Racer Times</a>
+            ${mayExport ? html`<a class="dn-btn" href="export">Download Results</a>` : ''}
+            ${mayPrint ? html`<a class="dn-btn" href="print">Certificates</a>` : ''}
+          </div>
         </div>
         <div class="dn-card" style="padding:0;overflow-x:auto;">
           <table style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -435,7 +446,7 @@ export function registerModernPages(router: Router, app: AppContext): void {
       const denied = html`
         <div class="dn-card" style="max-width:460px;margin:24px auto;">
           <h1 style="margin:0 0 8px;font-size:18px;">Sign In Required</h1>
-          <p style="margin:0 0 16px;font-size:13px;color:var(--dn-muted);">Sign in as Race Coordinator to edit settings or generate schedules.</p>
+          <p style="margin:0 0 16px;font-size:13px;color:var(--dn-muted);">Sign in as Race Coordinator to edit race settings.</p>
           <a href="login" class="dn-btn dn-btn-primary">Sign In</a>
         </div>
       `;
@@ -445,92 +456,18 @@ export function registerModernPages(router: Router, app: AppContext): void {
 
     const body = html`
       <div id="dn-settings-root" style="display:flex;flex-direction:column;gap:16px;">
-        <div>
-          <div style="font-size:12px;color:var(--dn-muted);">Tools</div>
-          <h1 style="margin:4px 0 0;font-size:22px;">Settings</h1>
-        </div>
-        <div class="dn-coord-grid">
-<div id="dn-settings-more" style="grid-column:1/-1"></div>
-
-          <div class="dn-card" style="display:flex;flex-direction:column;gap:10px;">
-            <h2 style="margin:0;font-size:16px;">Round Schedules</h2>
-            <div id="dn-settings-lanes-needed" class="dn-callout" hidden>
-              <div style="font-weight:600;">How many lanes does your track have?</div>
-              <div style="font-size:12px;color:var(--dn-muted);">Schedules are made for a number of lanes. Connecting the timer sets this for you, or set it here.</div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <input id="dn-settings-lanes-quick" type="number" min="1" max="12" value="4" class="dn-input" style="max-width:90px;" aria-label="Number of lanes" />
-                <button type="button" id="dn-settings-lanes-save" class="dn-btn dn-btn-primary">Set Lanes</button>
-              </div>
-            </div>
-            <div id="dn-settings-rounds" style="display:flex;flex-direction:column;gap:8px;"></div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <div style="font-size:12px;color:var(--dn-muted);">Manage</div>
+            <h1 style="margin:4px 0 0;font-size:22px;">Settings</h1>
+            <p style="margin:4px 0 0;font-size:13px;color:var(--dn-muted);">Advanced rules for lanes, scoring, car numbering, awards, and photos. Everyday setup is on <a href="plan" style="color:var(--dn-link)">Plan the Race</a>.</p>
+          </div>
+          <div class="dn-toolbar">
+            <a class="dn-btn" href="plan">Plan the Race</a>
+            <a class="dn-btn" href="timer-test">Timer</a>
           </div>
         </div>
-        ${currentRace() ? '' : html`
-        <form id="dn-local-timer-form" class="dn-card" style="display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-            <div>
-              <h2 style="margin:0;font-size:16px;">Track Timer on This Computer</h2>
-              <div style="font-size:12px;color:var(--dn-muted);max-width:560px;margin-top:4px;">
-                Plug the track's timer into this computer (USB, or a USB-to-serial adapter) and switch this on:
-                DerbyNext finds the timer and runs it, with no other timer software.
-              </div>
-            </div>
-            <label class="dn-switch">
-              <input id="dn-local-timer-enabled" type="checkbox" />
-              <span id="dn-local-timer-enabled-label">Off</span>
-            </label>
-          </div>
-          <div id="dn-local-timer-status" class="dn-callout" hidden></div>
-          <div class="dn-sim-grid">
-            <label class="dn-kiosk-field"><span>Port</span>
-              <select id="dn-local-timer-port" class="dn-select"></select>
-            </label>
-            <label class="dn-kiosk-field"><span>Timer model</span>
-              <select id="dn-local-timer-model" class="dn-select"></select>
-            </label>
-          </div>
-        </form>
-        `}
-        <form id="dn-sim-form" class="dn-card" style="display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-            <div>
-              <h2 style="margin:0;font-size:16px;">Simulated Timer</h2>
-              <div style="font-size:12px;color:var(--dn-muted);max-width:560px;margin-top:4px;">
-                DerbyNext plays the timer itself, racing each heat with made-up times, so you can rehearse
-                or demonstrate a race without a track. Screens say the timer is simulated while it's on.
-                It turns itself off if a real timer connects.
-              </div>
-            </div>
-            <label class="dn-switch">
-              <input id="dn-sim-enabled" type="checkbox" />
-              <span id="dn-sim-enabled-label">Off</span>
-            </label>
-          </div>
-          <div id="dn-sim-notice" class="dn-callout" hidden></div>
-          <div class="dn-sim-grid">
-            <label class="dn-kiosk-field"><span>Start each heat</span>
-              <select id="dn-sim-start" class="dn-select">
-                <option value="auto">By itself, after a pause</option>
-                <option value="remote">With the Race Console's Start Heat button</option>
-              </select>
-            </label>
-            <label class="dn-kiosk-field"><span>Pause before each heat (seconds)</span>
-              <input id="dn-sim-delay" type="number" min="0" max="60" step="1" class="dn-input" />
-            </label>
-            <label class="dn-kiosk-field"><span>Fastest time (seconds)</span>
-              <input id="dn-sim-min" type="number" min="1" max="9" step="0.1" class="dn-input" />
-            </label>
-            <label class="dn-kiosk-field"><span>Slowest time (seconds)</span>
-              <input id="dn-sim-max" type="number" min="1" max="9.9" step="0.1" class="dn-input" />
-            </label>
-            <label class="dn-kiosk-field"><span>Cars that don't finish (%)</span>
-              <input id="dn-sim-dnf" type="number" min="0" max="100" step="1" class="dn-input" />
-            </label>
-            <label class="dn-kiosk-field"><span>Heats with a tie for first (%)</span>
-              <input id="dn-sim-tie" type="number" min="0" max="100" step="1" class="dn-input" />
-            </label>
-          </div>
-        </form>
+        <div id="dn-settings-more"></div>
       </div>
     `;
     sendHtml(res, 200, String(renderShell(ctx, { title: 'Settings', activeNav: 'settings' }, body)));
@@ -553,28 +490,36 @@ export function registerModernPages(router: Router, app: AppContext): void {
       return;
     }
     const urls = preferredUrls(req, ctx.site.configDir, url.protocol === 'https:');
+    const isHosted = currentRace() !== undefined;
+    const mayEditScenes = (perms & Permission.SetUp) !== 0;
 
     const body = html`
       <div id="dn-kiosks-root" style="display:flex;flex-direction:column;gap:16px;">
         <div>
-          <div style="font-size:12px;color:var(--dn-muted);">During Race</div>
+          <div style="font-size:12px;color:var(--dn-muted);">Race &amp; Awards</div>
           <h1 style="margin:4px 0 0;font-size:22px;">Screens</h1>
         </div>
         <div class="dn-card" style="display:flex;flex-direction:column;gap:8px;">
           <div class="dn-section-label">Add a screen</div>
           <div style="font-size:13px;">On the TV, projector or tablet, open this address in a browser:</div>
           ${urls.map((u) => html`<div class="dn-mono dn-kiosk-url">${u}/kiosk</div>`)}
-          <div style="font-size:13px;">It shows four letters. Type them here:</div>
+          <div style="font-size:13px;">${isHosted ? 'It shows a pairing code. Type it here to pair the display:' : 'It shows four letters. Type them here:'}</div>
           <form id="dn-pair-form" class="dn-pair-form">
-            <input id="dn-pair-code" class="dn-input dn-pair-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" maxlength="4" aria-label="The screen's code" />
+            <input id="dn-pair-code" class="dn-input dn-pair-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${isHosted ? 'CODE' : 'ABCD'}" maxlength="12" aria-label="The screen's code" style="width:${isHosted ? '7.5em' : '5.5em'}" />
             <button type="submit" class="dn-btn dn-btn-primary">Add Screen</button>
           </form>
-          <div style="font-size:12px;color:var(--dn-muted);">The first screen becomes Main and follows the scenes; others show what Main shows until you choose. To keep a screen's identity if its network address changes, add <span class="dn-mono">?address=projector</span> (any name of your own).</div>
+          <div style="font-size:12px;color:var(--dn-muted);">The first screen becomes Main and follows the scenes; others show what Main shows until you choose.${isHosted ? html` Manage or unpair shared stations on <a href="devices" style="color:var(--dn-link)">People &amp; Devices</a>.` : html` To keep a screen's identity if its network address changes, add <span class="dn-mono">?address=projector</span>.`}</div>
         </div>
         <div class="dn-card" style="display:flex;flex-direction:column;gap:10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div class="dn-section-label">Scenes</div><a class="dn-btn" href="scenes">Edit Scenes</a></div>
-          <div style="font-size:12px;color:var(--dn-muted);">A scene switches every screen at once, by name. The scenes start out with one screen, Main: name your screen Main, or add more names in Edit Scenes.</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div class="dn-section-label">Scenes</div>
+            ${mayEditScenes ? html`<button id="dn-edit-scenes-btn" type="button" class="dn-btn">Edit Scenes</button>` : ''}
+          </div>
+          <div style="font-size:12px;color:var(--dn-muted);">A scene switches every named screen at once (e.g. Check-In → Racing → Awards).</div>
           <div id="dn-kiosks-scenes" class="dn-scene-grid"></div>
+          ${mayEditScenes ? html`<div id="dn-scenes-inline" hidden style="margin-top:8px;padding-top:14px;border-top:1px solid var(--dn-border);">
+            <div id="dn-scenes-root" class="dn-stack"></div>
+          </div>` : ''}
         </div>
         <div class="dn-section-label">Screens</div>
         <div id="dn-kiosks-list" class="dn-grid"></div>
@@ -604,7 +549,7 @@ export function registerModernPages(router: Router, app: AppContext): void {
     const body = html`
       <div id="dn-history-root" style="display:flex;flex-direction:column;gap:16px;">
         <div>
-          <div style="font-size:12px;color:var(--dn-muted);">After Race</div>
+          <div style="font-size:12px;color:var(--dn-muted);">More Views &amp; Tools</div>
           <h1 style="margin:4px 0 0;font-size:22px;">Race Log &amp; Lane Fairness</h1>
         </div>
         <div class="dn-card" style="display:flex;flex-direction:column;gap:12px;">
@@ -633,20 +578,88 @@ export function registerModernPages(router: Router, app: AppContext): void {
     sendHtml(res, 200, String(renderShell(ctx, { title: 'Race Log', activeNav: 'history' }, body)));
   });
 
-  router.get('/awards', async ({ req, res, url }) => {
+  const serveAwardsHub = async (
+    req: IncomingMessage,
+    res: import('node:http').ServerResponse,
+    url: URL,
+    defaultTab?: 'setup' | 'judge' | 'present',
+  ): Promise<boolean | undefined> => {
     const built = await buildPageContext(app, req, url);
     if (!built) return false;
     const { ctx } = built;
     const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
-    if ((perms & Permission.PresentAwards) === 0) {
+    const maySetup = (perms & Permission.EditAwards) !== 0;
+    const mayJudge = (perms & Permission.Judging) !== 0;
+    const mayPresent = (perms & Permission.PresentAwards) !== 0;
+
+    const reqPerm = defaultTab === 'setup' ? Permission.EditAwards
+      : defaultTab === 'judge' ? Permission.Judging
+      : defaultTab === 'present' ? Permission.PresentAwards
+      : (Permission.PresentAwards | Permission.Judging | Permission.EditAwards);
+
+    if ((perms & reqPerm) === 0) {
       const denied = html`
         <div class="dn-card" style="max-width:460px;margin:24px auto;">
           <h1 style="margin:0 0 8px;font-size:18px;">Sign In Required</h1>
-          <p style="margin:0 0 16px;font-size:13px;color:var(--dn-muted);">Sign in as Race Coordinator to present awards.</p>
+          <p style="margin:0 0 16px;font-size:13px;color:var(--dn-muted);">Sign in as Race Crew or Race Coordinator to manage awards.</p>
           <a href="login" class="dn-btn dn-btn-primary">Sign In</a>
         </div>
       `;
-      sendHtml(res, 403, String(renderShell(ctx, { title: 'Present Awards', activeNav: 'awards-presentation' }, denied)));
+      sendHtml(res, 403, String(renderShell(ctx, { title: 'Awards', activeNav: 'awards' }, denied)));
+      return;
+    }
+
+    const paramTab = url.searchParams.get('tab');
+    let tab: 'setup' | 'judge' | 'present';
+    if (defaultTab) {
+      tab = defaultTab;
+    } else if (paramTab === 'setup' && maySetup) {
+      tab = 'setup';
+    } else if (paramTab === 'judge' && mayJudge) {
+      tab = 'judge';
+    } else if (paramTab === 'present' && mayPresent) {
+      tab = 'present';
+    } else if (mayPresent) {
+      tab = 'present';
+    } else if (mayJudge) {
+      tab = 'judge';
+    } else {
+      tab = 'setup';
+    }
+
+    const tabs = html`<div class="dn-segmented" role="tablist">
+      ${maySetup ? html`<a href="awards?tab=setup" class="${tab === 'setup' ? 'active' : ''}" role="tab">Set Up</a>` : ''}
+      ${mayJudge ? html`<a href="awards?tab=judge" class="${tab === 'judge' ? 'active' : ''}" role="tab">Judge &amp; Ballot</a>` : ''}
+      ${mayPresent ? html`<a href="awards?tab=present" class="${tab === 'present' ? 'active' : ''}" role="tab">Present</a>` : ''}
+    </div>`;
+
+    if (tab === 'setup') {
+      const editorProps = toJson({
+        supergroup: ctx.settings.labels().supergroup.singular,
+        subgroups: ctx.settings.boolean('use-subgroups'),
+      });
+      const body = html`<div class="dn-stack">
+        <div class="dn-page-head">
+          <div><div class="phase">Race &amp; Awards</div><h1>Set Up Awards</h1>
+            <p>Add design and special awards, choose who can win each, and drag to set presentation order.</p></div>
+          ${tabs}
+        </div>
+        <div id="dn-awards-editor-root" class="dn-stack" data-props="${editorProps}"></div>
+      </div>`;
+      sendHtml(res, 200, String(renderShell(ctx, { title: 'Set Up Awards', activeNav: 'awards' }, body)));
+      return;
+    }
+
+    if (tab === 'judge') {
+      const body = html`<div class="dn-stack">
+        <div class="dn-page-head">
+          <div><div class="phase">Race &amp; Awards</div><h1>Judge &amp; Ballot</h1>
+            <p>Assign design awards to cars and manage audience phone voting.</p></div>
+          ${tabs}
+        </div>
+        <div id="dn-judging-root" class="dn-stack"></div>
+      </div>`;
+      sendHtml(res, 200, String(renderShell(ctx, { title: 'Judge & Ballot', activeNav: 'awards' }, body)));
       return;
     }
 
@@ -654,21 +667,25 @@ export function registerModernPages(router: Router, app: AppContext): void {
       <div id="dn-awards-root" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
           <div>
-            <div style="font-size:12px;color:var(--dn-muted);">After Race</div>
+            <div style="font-size:12px;color:var(--dn-muted);">Race &amp; Awards</div>
             <h1 style="margin:4px 0 0;font-size:22px;">Present Awards</h1>
           </div>
           <div class="dn-toolbar">
+            ${tabs}
             <button id="dn-awards-clear-btn" type="button" class="dn-btn">Stop Presenting</button>
             <button id="dn-awards-reveal-btn" type="button" class="dn-btn dn-btn-primary">Reveal Winner</button>
           </div>
         </div>
-        <div id="dn-awards-no-kiosk" class="dn-callout" hidden>No screen is showing award presentations. Choose the Award Presentations display (or the Awards scene) on the <a href="kiosk-dashboard">Screens</a>.</div>
+        <div id="dn-awards-no-kiosk" class="dn-callout" hidden><span>No screen is showing award presentations. Choose the Award Presentations display (or the Awards scene) on <a href="kiosk-dashboard">Screens</a>.</span></div>
         <div id="dn-awards-current" class="dn-card"></div>
         <div id="dn-awards-list" class="dn-card" style="padding:0;"></div>
       </div>
     `;
-    sendHtml(res, 200, String(renderShell(ctx, { title: 'Present Awards', activeNav: 'awards-presentation' }, body)));
-  });
+    sendHtml(res, 200, String(renderShell(ctx, { title: 'Present Awards', activeNav: 'awards' }, body)));
+  };
+
+  router.get('/awards', async ({ req, res, url }) => await serveAwardsHub(req, res, url));
+  router.get('/awards-editor', async ({ req, res, url }) => await serveAwardsHub(req, res, url, 'setup'));
 
   router.get('/photos', async ({ req, res, url }) => {
     const built = await buildPageContext(app, req, url);
@@ -775,32 +792,7 @@ export function registerModernPages(router: Router, app: AppContext): void {
     sendHtml(res, 200, String(renderShell(ctx, { title, activeNav }, body)));
   });
 
-  router.get('/judging', async ({ req, res, url }) => {
-    const built = await buildPageContext(app, req, url);
-    if (!built) return false;
-    const { ctx } = built;
-    const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
-    if ((perms & Permission.Judging) === 0) {
-      const denied = html`
-        <div class="dn-card" style="max-width:460px;margin:24px auto;">
-          <h1 style="margin:0 0 8px;font-size:18px;">Sign In Required</h1>
-          <p style="margin:0 0 16px;font-size:13px;color:var(--dn-muted);">Sign in as a Judge or Race Coordinator to assign design awards.</p>
-          <a href="login" class="dn-btn dn-btn-primary">Sign In</a>
-        </div>
-      `;
-      sendHtml(res, 403, String(renderShell(ctx, { title: 'Judging', activeNav: 'judging' }, denied)));
-      return;
-    }
-
-    const body = html`
-      <div class="dn-stack">
-        <div class="dn-page-head"><div><div class="phase">During Race</div><h1>Design Judging</h1>
-          <p>Give design awards, and run the ballot for awards voted on.</p></div></div>
-        <div id="dn-judging-root" class="dn-stack"></div>
-      </div>
-    `;
-    sendHtml(res, 200, String(renderShell(ctx, { title: 'Judging', activeNav: 'judging' }, body)));
-  });
+  router.get('/judging', async ({ req, res, url }) => await serveAwardsHub(req, res, url, 'judge'));
 
   router.get('/racer-results', async ({ req, res, url }) => {
     const built = await buildPageContext(app, req, url);
@@ -822,7 +814,7 @@ export function registerModernPages(router: Router, app: AppContext): void {
     const body = html`
       <div id="dn-racer-results-root" style="display:flex;flex-direction:column;gap:16px;">
         <div>
-          <div style="font-size:12px;color:var(--dn-muted);">During Race</div>
+          <div style="font-size:12px;color:var(--dn-muted);">More Views &amp; Tools</div>
           <h1 style="margin:4px 0 0;font-size:22px;">Racer Times</h1>
         </div>
         <div class="dn-card">
@@ -856,7 +848,7 @@ export function registerModernPages(router: Router, app: AppContext): void {
       <div id="dn-export-root" data-snapshot="${(perms & Permission.SetUp) !== 0 ? '1' : ''}" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
           <div>
-            <div style="font-size:12px;color:var(--dn-muted);">After Race</div>
+            <div style="font-size:12px;color:var(--dn-muted);">Race &amp; Awards</div>
             <h1 style="margin:4px 0 0;font-size:22px;">Download Results</h1>
           </div>
           <div id="dn-export-whole" class="dn-toolbar"></div>
@@ -888,6 +880,147 @@ export function registerModernPages(router: Router, app: AppContext): void {
     sendHtml(res, 200, String(renderShell(ctx, { title: 'Printing', activeNav: 'print' }, body)));
   });
 
+  router.get('/access', async ({ req, res, url }) => {
+    if (currentRace()) {
+      res.writeHead(302, { location: racePath('/people') });
+      res.end();
+      return;
+    }
+    const built = await buildPageContext(app, req, url);
+    if (!built) return false;
+    const { ctx } = built;
+    const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+    if ((perms & Permission.SetUp) === 0) {
+      const denied = html`
+        <div class="dn-card" style="max-width:460px;margin:24px auto;">
+          <h1 style="margin:0 0 8px;font-size:18px;">Sign In Required</h1>
+          <p style="margin:0 0 16px;font-size:13px;color:var(--dn-muted);">Sign in as Race Coordinator to view volunteer Wi-Fi QR codes and manage local passwords.</p>
+          <a href="login" class="dn-btn dn-btn-primary">Sign In</a>
+        </div>
+      `;
+      sendHtml(res, 403, String(renderShell(ctx, { title: 'Team & Access', activeNav: 'access' }, denied)));
+      return;
+    }
+
+    const urls = preferredUrls(req, ctx.site.configDir, url.protocol === 'https:');
+    const base = urls[0] ?? `${url.protocol}//${req.headers.host ?? 'localhost'}`;
+    const checkinUrl = `${base}/mcheckin?tok=${await mobileCheckinToken(ctx.settings, 12 * 60)}`;
+    const finishUrl = `${base}/finish?tok=${await purposeToken(ctx.settings, 'finish', 12 * 60)}`;
+    const kioskUrl = `${base}/kiosk`;
+    const locked = settingsLocked(ctx.site.configDir);
+    const msg = url.searchParams.get('msg');
+    const interactiveRoles = ctx.site.roles.filter((r) => r.interactive && r.name !== '');
+
+    const qrCard = (title: string, desc: string, targetUrl: string, btnLabel: string) => html`
+      <div class="dn-card" style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;">
+        <div>
+          <div style="font-weight:700;font-size:15px;">${title}</div>
+          <div style="font-size:12px;color:var(--dn-muted);margin-top:2px;">${desc}</div>
+        </div>
+        <div data-qr="${targetUrl}" data-qr-size="140" style="padding:8px;background:#fff;border-radius:8px;border:1px solid var(--dn-border);"></div>
+        <a class="dn-btn dn-btn-sm" href="${targetUrl}" target="_blank" rel="noopener">${btnLabel}</a>
+      </div>
+    `;
+
+    const body = html`
+      <div class="dn-stack">
+        <div class="dn-page-head">
+          <div>
+            <div class="phase">Manage</div>
+            <h1>Team &amp; Access</h1>
+            <p>Connect volunteer phones, TVs, and trackside laptops on venue Wi-Fi, and manage local role passwords.</p>
+          </div>
+        </div>
+        ${msg === 'saved' ? html`<div class="dn-callout">Password updated.</div>` : ''}
+        ${msg === 'short' ? html`<div class="dn-callout">Choose a password of at least 4 characters.</div>` : ''}
+        <div class="dn-card dn-stack">
+          <div>
+            <h2 class="dn-section-title" style="margin:0;">Venue Wi-Fi Addresses</h2>
+            <p class="dn-kiosk-hint" style="margin:4px 0 0;">Devices on the same Wi-Fi network as this computer can reach DerbyNext at:</p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${urls.map((u) => html`<span class="dn-mono dn-kiosk-url">${u}</span>`)}
+          </div>
+        </div>
+        <div class="dn-grid">
+          ${qrCard('Mobile Check-In', 'Volunteers scan to check cars in and snap car photos (12-hour token, no login needed).', checkinUrl, 'Open Mobile Check-In')}
+          ${qrCard('TV / Projector Screen', 'Open on a smart TV, tablet, or projector laptop, then pair its 4-letter code on Screens.', kioskUrl, 'Open Kiosk Screen')}
+          ${qrCard('Finish-Line Phone', 'For tracks without an electronic timer: tap each heat’s finishing order at the finish line.', finishUrl, 'Open Finish Line')}
+        </div>
+        <div class="dn-card dn-stack">
+          <div>
+            <h2 class="dn-section-title" style="margin:0;">Local Role Passwords</h2>
+            <p class="dn-kiosk-hint" style="margin:4px 0 0;">
+              <strong>RaceCoordinator</strong> has full setup &amp; race control; <strong>RaceCrew</strong> can check in cars, take photos, and judge awards.
+            </p>
+          </div>
+          ${locked ? html`<div class="dn-callout">Settings are locked on this server, so role passwords can't be changed here.</div>` : html`
+          <form method="post" action="access/passwords" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+              <span>Role</span>
+              <select name="role" class="dn-select">
+                ${interactiveRoles.map((r) => html`<option value="${r.name}">${r.name}</option>`)}
+              </select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+              <span>New password</span>
+              <input name="password" type="password" class="dn-input" required minlength="4" maxlength="128" placeholder="New password" autocomplete="new-password" />
+            </label>
+            <button type="submit" class="dn-btn dn-btn-primary">Update Password</button>
+          </form>`}
+        </div>
+      </div>
+    `;
+    sendHtml(res, 200, String(renderShell(ctx, { title: 'Team & Access', activeNav: 'access' }, body)));
+  });
+
+  router.post('/access/passwords', async ({ req, res }) => {
+    if (currentRace()) return false;
+    const { session } = await loadSession(app, req);
+    if ((session.permissions & Permission.SetUp) === 0) {
+      res.writeHead(303, { location: racePath('/login') });
+      res.end();
+      return;
+    }
+    const configAt = isAbsolute(session.configdir_raw) ? session.configdir_raw : resolve(session.cwd, session.configdir_raw);
+    if (settingsLocked(configAt)) {
+      res.writeHead(303, { location: racePath('/access') });
+      res.end();
+      return;
+    }
+    let raw = '';
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 16_384) throw new BodyTooLargeError();
+    }
+    const form = new URLSearchParams(raw);
+    const roleName = (form.get('role') ?? '').trim();
+    const newPw = form.get('password') ?? '';
+    if (newPw.length < 4 || newPw.length > 128) {
+      res.writeHead(303, { location: `${racePath('/access')}?msg=short` });
+      res.end();
+      return;
+    }
+    const env = await app.environment();
+    const baseRoles = env.roles.some((r) => r.name !== '') ? env.roles : defaultRoles();
+    const target = baseRoles.find((r) => r.interactive && r.name !== '' && r.name === roleName);
+    if (!target) {
+      res.writeHead(303, { location: racePath('/access') });
+      res.end();
+      return;
+    }
+    const updatedRoles = baseRoles.map((r) => (r.name === roleName ? { ...r, passwordHash: hashPassword(newPw) } : r));
+    writeDerbyNextConfig(configAt, {
+      version: 1,
+      connection: env.connection,
+      homedir: env.homedir,
+      roles: updatedRoles,
+      post_setup_role: env.post_setup_role ?? 'RaceCoordinator',
+    });
+    res.writeHead(303, { location: `${racePath('/access')}?msg=saved` });
+    res.end();
+  });
+
   router.get('/about', async ({ req, res, url }) => {
     const built = await buildPageContext(app, req, url);
     if (!built) return false;
@@ -897,7 +1030,7 @@ export function registerModernPages(router: Router, app: AppContext): void {
     const body = html`
       <div id="dn-about-root" style="display:flex;flex-direction:column;gap:16px;">
         <div>
-          <div style="font-size:12px;color:var(--dn-muted);">Tools</div>
+          <div style="font-size:12px;color:var(--dn-muted);">More Views &amp; Tools</div>
           <h1 style="margin:4px 0 0;font-size:22px;">About DerbyNext</h1>
         </div>
         <div class="dn-grid">

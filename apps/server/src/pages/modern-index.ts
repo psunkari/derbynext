@@ -9,7 +9,7 @@ import { html } from '../http/html.ts';
 import type { Router } from '../http/router.ts';
 import { registerCheckinPage } from './modern-checkin.ts';
 import { registerSettingsApi } from './modern-settings.ts';
-import { registerSetupPage } from './modern-setup.ts';
+import { listCopyableRaces, registerSetupPage } from './modern-setup.ts';
 import { registerPlaylistPage } from './modern-playlist.ts';
 import { registerVotePage } from './modern-vote.ts';
 import { Permission } from '../session/permissions.ts';
@@ -32,7 +32,7 @@ export function registerMorePages(router: Router, app: AppContext): void {
     path: '/plan',
     title: 'Plan the Race',
     nav: 'plan',
-    phase: 'Before Race',
+    phase: 'Prepare',
     intro: 'Answer a few questions and DerbyNext sets up the race. You can change the answers any time before racing.',
     permission: Permission.SetUp,
     root: 'dn-plan-root',
@@ -47,6 +47,8 @@ export function registerMorePages(router: Router, app: AppContext): void {
       clubs: CLUBS,
       designAwards: DESIGN_AWARDS,
       estimate: await estimate(db, settings),
+      totalRacers: Number(await db.value<number>('SELECT COUNT(*) FROM RegistrationInfo') ?? 0),
+      copyableRaces: await listCopyableRaces(session),
       ...(race ? {
         hosted: {
           timeZone: session.timezone,
@@ -72,25 +74,14 @@ export function registerMorePages(router: Router, app: AppContext): void {
     groups: (await readPlan(db, settings)).groups.slice(0, 3),
   }));
   registerModernPage(router, app, {
-    path: '/awards-editor',
-    title: 'Awards',
-    heading: 'Set Up Awards',
-    nav: 'awards-editor',
-    phase: 'Before Race',
-    intro: 'The awards your race gives besides speed: add them, choose who can win each, and set their order.',
-    permission: Permission.EditAwards,
-    signInAs: 'the Race Coordinator to edit awards',
-    root: 'dn-awards-editor-root',
-    props: (ctx) => ({ supergroup: ctx.settings.labels().supergroup.singular, subgroups: ctx.settings.boolean('use-subgroups') }),
-  });
-  registerModernPage(router, app, {
     path: '/racing-groups',
-    title: 'Groups',
-    nav: 'racing-groups',
-    phase: 'Before Race',
-    intro: 'Choose how racers are grouped for racing and awards, and set up the groups.',
+    title: 'Advanced Groups & Finals',
+    nav: 'plan',
+    phase: 'Prepare',
+    intro: 'Configure subgroups, Grand Finals aggregate groups, custom group formation rules, and custom terminology.',
     permission: Permission.SetUp,
     root: 'dn-racing-groups-root',
+    actions: () => html`<a class="dn-btn" href="plan">Plan the Race</a>`,
     props: (ctx) => ({
       nPack: ctx.settings.string('n-pack-trophies', '3'),
       nDen: ctx.settings.string('n-den-trophies', '3'),
@@ -105,7 +96,7 @@ export function registerMorePages(router: Router, app: AppContext): void {
     intro: 'Bring a roster, awards or results in from a spreadsheet, or restore a race from a snapshot.',
     permission: Permission.SetUp,
     root: 'dn-import-root',
-    actions: () => html`<a class="dn-btn" href="setup">Race Files</a>`,
+    actions: () => html`<a class="dn-btn" href="checkin">Check-In</a><a class="dn-btn" href="setup">${currentRace() ? 'Backups' : 'Race Files'}</a>`,
     props: async (ctx) => {
       const labels = ctx.settings.labels();
       const count = async (sql: string) => {
@@ -128,13 +119,95 @@ export function registerMorePages(router: Router, app: AppContext): void {
   });
   registerModernPage(router, app, {
     path: '/timer-test',
-    title: 'Timer Test',
+    title: 'Timer',
     nav: 'timer-test',
-    phase: 'Before Race',
-    intro: 'Check the timer before the race: run test heats, mark empty lanes, and see what the timer reports.',
+    phase: 'Prepare',
+    intro: 'Connect the track timer (USB on this computer or Browser Timer on a trackside laptop), rehearse with Simulated Timer, and run test heats.',
     permission: Permission.ControlRace,
     root: 'dn-timer-test-root',
-    actions: () => html`<a class="dn-btn" href="coordinator">Race Console</a>`,
+    actions: () => html`<a class="dn-btn" href="timer">Open Browser Timer</a><a class="dn-btn dn-btn-primary" href="coordinator">Race Console</a>`,
+    beforeRoot: (ctx) => {
+      const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+      if ((perms & Permission.SetUp) === 0) return html``;
+      const isHosted = currentRace() !== undefined;
+      return html`<div class="dn-coord-grid">
+        ${isHosted ? html`<div class="dn-card" style="display:flex;flex-direction:column;gap:10px;justify-content:space-between;">
+          <div>
+            <h2 style="margin:0;font-size:16px;">Trackside USB Timer</h2>
+            <div style="font-size:13px;color:var(--dn-muted);margin-top:4px;">
+              Plug your track timer into a laptop at the track via USB and open <strong>Browser Timer</strong> in Chrome or Edge — nothing to install.
+            </div>
+          </div>
+          <div class="dn-toolbar">
+            <a class="dn-btn dn-btn-primary" href="timer">Open Browser Timer</a>
+            <a class="dn-btn" href="devices">Pair Dedicated Timer Laptop</a>
+          </div>
+        </div>` : html`<form id="dn-local-timer-form" class="dn-card" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h2 style="margin:0;font-size:16px;">Track Timer on This Computer</h2>
+              <div style="font-size:12px;color:var(--dn-muted);max-width:520px;margin-top:4px;">
+                Plug the track timer into this computer (USB or USB-to-serial) and switch this on. If the track is connected to a different laptop, open <a href="timer" style="color:var(--dn-link)">Browser Timer</a> there instead.
+              </div>
+            </div>
+            <label class="dn-switch">
+              <input id="dn-local-timer-enabled" type="checkbox" />
+              <span id="dn-local-timer-enabled-label">Off</span>
+            </label>
+          </div>
+          <div id="dn-local-timer-status" class="dn-callout" hidden></div>
+          <div class="dn-sim-grid">
+            <label class="dn-kiosk-field"><span>Port</span>
+              <select id="dn-local-timer-port" class="dn-select"></select>
+            </label>
+            <label class="dn-kiosk-field"><span>Timer model</span>
+              <select id="dn-local-timer-model" class="dn-select"></select>
+            </label>
+          </div>
+        </form>`}
+        <form id="dn-sim-form" class="dn-card" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h2 style="margin:0;font-size:16px;">Simulated Timer</h2>
+              <div style="font-size:12px;color:var(--dn-muted);max-width:520px;margin-top:4px;">
+                Rehearse or demo a race without hardware — DerbyNext generates realistic heat times automatically and turns this off if a real timer connects.
+              </div>
+            </div>
+            <label class="dn-switch">
+              <input id="dn-sim-enabled" type="checkbox" />
+              <span id="dn-sim-enabled-label">Off</span>
+            </label>
+          </div>
+          <div id="dn-sim-notice" class="dn-callout" hidden></div>
+          <details id="dn-sim-details">
+            <summary style="cursor:pointer;font-size:13px;color:var(--dn-muted);">Simulation pace &amp; DNF options</summary>
+            <div class="dn-sim-grid" style="margin-top:10px;">
+              <label class="dn-kiosk-field"><span>Start each heat</span>
+                <select id="dn-sim-start" class="dn-select">
+                  <option value="auto">By itself, after a pause</option>
+                  <option value="remote">With the Race Console's Start Heat button</option>
+                </select>
+              </label>
+              <label class="dn-kiosk-field"><span>Pause before each heat (seconds)</span>
+                <input id="dn-sim-delay" type="number" min="0" max="60" step="1" class="dn-input" />
+              </label>
+              <label class="dn-kiosk-field"><span>Fastest time (seconds)</span>
+                <input id="dn-sim-min" type="number" min="1" max="9" step="0.1" class="dn-input" />
+              </label>
+              <label class="dn-kiosk-field"><span>Slowest time (seconds)</span>
+                <input id="dn-sim-max" type="number" min="1" max="9.9" step="0.1" class="dn-input" />
+              </label>
+              <label class="dn-kiosk-field"><span>Cars that don't finish (%)</span>
+                <input id="dn-sim-dnf" type="number" min="0" max="100" step="1" class="dn-input" />
+              </label>
+              <label class="dn-kiosk-field"><span>Heats with a tie for first (%)</span>
+                <input id="dn-sim-tie" type="number" min="0" max="100" step="1" class="dn-input" />
+              </label>
+            </div>
+          </details>
+        </form>
+      </div>`;
+    },
     props: (ctx) => ({
       lanes: ctx.settings.laneCount(), reverse: ctx.settings.boolean('reverse-lanes'),
       sendLogs: ctx.settings.boolean('timer-send-logs'),
@@ -143,13 +216,13 @@ export function registerMorePages(router: Router, app: AppContext): void {
   registerModernPage(router, app, {
     path: '/timer',
     title: 'Browser Timer',
-    nav: 'timer',
-    phase: 'During Race',
+    nav: 'timer-test',
+    phase: 'Prepare',
     intro: 'Run the track timer from this computer over its USB cable, in Chrome or Edge, with nothing to install. Use it when DerbyNext runs somewhere else.',
     // A Timer (a paired timer laptop, hosted) runs it too: it only sends what the timer reports
     permission: Permission.SetUp | Permission.TimerMessage,
     root: 'dn-timer-root',
-    actions: () => html`<a class="dn-btn" href="timer-test">Timer Test</a>`,
+    actions: () => html`<a class="dn-btn" href="timer-test">Timer</a>`,
   });
   registerModernPage(router, app, {
     path: '/replay',

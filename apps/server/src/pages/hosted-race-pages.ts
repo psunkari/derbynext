@@ -120,8 +120,14 @@ export function registerHostedRacePages(router: Router, app: AppContext): void {
     const roleSelect = (selected: string) => html`<select class="dn-select" name="role">${RACE_ROLES.map((r) =>
       html`<option value="${r}"${r === selected ? html` selected` : ''}>${ROLE_NAME[r]}</option>`)}</select>`;
     const body = html`<div class="dn-stack">
-      <div class="dn-page-head"><div><div class="phase">Tools</div><h1>People</h1>
-        <p>Who helps run this race. Owners invite people and manage roles; Coordinators run the race; Crew check in cars and help on race day.</p></div></div>
+      <div class="dn-page-head">
+        <div><div class="phase">Manage</div><h1>People</h1>
+          <p>Who helps run this race. Owners invite people and manage roles; Coordinators run the race; Crew check in cars and help on race day.</p></div>
+        <div class="dn-segmented" role="tablist">
+          <a href="people" class="active" role="tab">People</a>
+          <a href="devices" role="tab">Devices</a>
+        </div>
+      </div>
       ${notice(url)}
       <div class="dn-card"><table class="dn-table" style="width:100%">
         <thead><tr><th>Name</th><th>Email</th><th>Role</th>${owner ? html`<th></th>` : ''}</tr></thead>
@@ -207,13 +213,19 @@ export function registerHostedRacePages(router: Router, app: AppContext): void {
     const opened = await open(req, url);
     if (!opened) return false;
     const { ctx, access } = opened;
-    if (!runsRace(access)) return send(res, ctx, 403, 'Devices', 'devices', refused(ctx, 'Devices', access));
+    if (!runsRace(access)) return send(res, ctx, 403, 'Devices', 'people', refused(ctx, 'Devices', access));
     const devices = await hostedDevices().list(access.raceId);
     const pairUrl = `${siteOrigin(req)}${basePath()}pair`;
     const body = html`<div class="dn-stack">
-      <div class="dn-page-head"><div><div class="phase">Tools</div><h1>Devices</h1>
-        <p>Shared devices nobody signs in on: screens and tablets showing displays, the laptop running the Browser Timer, and photo stations.
-        Each can do only its job. A device stays paired until you unpair it, or after 30 days without being used.</p></div></div>
+      <div class="dn-page-head">
+        <div><div class="phase">Manage</div><h1>Devices</h1>
+          <p>Shared devices nobody signs in on: screens and tablets showing displays, the laptop running the Browser Timer, and photo stations.
+          Each can do only its job. A device stays paired until you unpair it, or after 30 days without being used.</p></div>
+        <div class="dn-segmented" role="tablist">
+          <a href="people" role="tab">People</a>
+          <a href="devices" class="active" role="tab">Devices</a>
+        </div>
+      </div>
       ${notice(url)}
       <div class="dn-card"><h2 style="margin-top:0;font-size:16px">Pair a device</h2>
         <p style="font-size:13px">On the device, open <strong>${pairUrl}</strong>. It shows a code: type it here.</p>
@@ -231,7 +243,7 @@ export function registerHostedRacePages(router: Router, app: AppContext): void {
             <button class="dn-btn dn-btn-sm dn-btn-danger" type="submit">Unpair</button></form></td></tr>`)}</tbody></table>`
         : html`<p style="margin:0">No devices are paired.</p>`}</div>
     </div>`;
-    send(res, ctx, 200, 'Devices', 'devices', body);
+    send(res, ctx, 200, 'Devices', 'people', body);
   });
 
   router.post('/devices/pair', async ({ req, res }) => {
@@ -281,7 +293,7 @@ export function registerHostedRacePages(router: Router, app: AppContext): void {
         </div>`
       : html`<div class="dn-card" style="max-width:520px;margin:48px auto;text-align:center">
           <h1 style="margin-top:0">Pair this device</h1>
-          <p>On the race's <strong>Devices</strong> page, an Owner or Coordinator types this code:</p>
+          <p>On the race's <strong>Screens</strong> or <strong>Devices</strong> page, an Owner or Coordinator types this code:</p>
           <div id="dn-pair-code" style="font:700 64px/1.2 ui-monospace,monospace;letter-spacing:.15em;margin:16px 0">${state.code}</div>
           <p style="font-size:13px;color:var(--dn-muted)">The code lasts 10 minutes; a new one appears after that. This page moves on by itself once the device is paired.</p>
         </div>

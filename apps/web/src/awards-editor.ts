@@ -92,9 +92,7 @@ export function initAwardsEditorPage(): void {
     });
     clear(root,
       h('div.dn-toolbar', null,
-        h('button.dn-btn.dn-btn-primary', { type: 'button', onclick: () => edit() }, 'New Award'),
-        h('a.dn-btn', { href: 'judging' }, 'Judging'),
-        h('a.dn-btn', { href: 'awards' }, 'Present Awards')),
+        h('button.dn-btn.dn-btn-primary', { type: 'button', onclick: () => edit() }, 'New Award')),
       h('div.dn-card', { style: 'padding:0' },
         data.awards.length
           ? [h('p.dn-kiosk-hint', { style: 'padding:12px 12px 0' }, 'Drag awards to set the order they are presented in.'), list]

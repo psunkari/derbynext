@@ -4,6 +4,7 @@
 
 import { publicPhones } from '../domain/phones.ts';
 import type { AppContext } from '../app-context.ts';
+import { html } from '../http/html.ts';
 import { Photos } from '../domain/photos.ts';
 import { CHECKIN_TABLE_SELECT_FROM, nextCarNumbers, parseCarNumbering, xbsAwardName } from '../domain/racers.ts';
 import { hasPermission } from '../http/middleware.ts';
@@ -75,11 +76,17 @@ export function registerCheckinPage(router: Router, app: AppContext): void {
     title: 'Check-In',
     heading: 'Check-In',
     nav: 'checkin',
-    phase: 'Before Race',
+    phase: 'Prepare',
     permission: Permission.CheckInRacers,
     signInAs: 'race crew or the Race Coordinator to check racers in',
     root: 'dn-checkin-root',
     scripts: ['/js/qrcode.min.js', '/js/facedetection.js'],
+    actions: (ctx) => {
+      const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+      const maySetUp = (perms & Permission.SetUp) !== 0;
+      const mayPrint = (perms & Permission.AssignRacerImage) !== 0;
+      return html`${maySetUp ? html`<a class="dn-btn" href="family-signup">Family Sign-Up</a>` : ''}${mayPrint ? html`<a class="dn-btn" href="print">Print Car Tags</a>` : ''}`;
+    },
     props: async (ctx) => ({
       mobileUrl: `${preferredUrls(ctx.req, ctx.site.configDir, true)[0] ?? ''}/mcheckin?tok=${await mobileCheckinToken(ctx.settings, 12 * 60)}`,
     }),

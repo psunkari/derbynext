@@ -1,9 +1,10 @@
-// /setup, Race Files: the race's file itself. Which race this is (a new
-// race, another race, or a database file), its database, copying settings
-// from another race, backups, and clearing things out. Getting a race
-// ready, step by step, is the home page's checklist.
+// /setup, Race Files / Backups: which race this is (Desktop: new race, open
+// another, or a database file), copying setup from another race or .zip/.sqlite
+// archive, full .zip backup & restore (Desktop <-> Hosted), and clearing data.
 
 import { action, byId, clear, confirmDialog, dialog, failed, field, getJson, h, input, select, toast } from './ui.ts';
+
+interface CopyableRace { id: string; label: string }
 
 interface Details {
   locked: boolean;
@@ -14,12 +15,10 @@ interface Details {
   groups: { label: string; plural: string };
   dataDir: string;
   races: { relpath: string; database: string }[];
+  copyableRaces?: CopyableRace[];
   ranks: number;
-  /** A hosted race: it is the race at this address (no files to make, open or switch). */
   hosted?: boolean;
-  /** Hosted: bytes of photos and videos kept, and the race's room for them. */
   media?: { bytes: number; capBytes: number } | null;
-  /** Hosted: 30-day personal data cleanup schedule and one-time extension. */
   retention?: { raceDate: string; cleanupDate: string | null; extended: boolean; cleanedAt: string | null; canExtend: boolean } | null;
 }
 
@@ -27,7 +26,6 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 const megabytes = (bytes: number) => bytes < 1048576 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(bytes < 10 * 1048576 ? 1 : 0)} MB`;
 
-/** Hosted: room used for photos and videos, with a warning from 90%. */
 function mediaUsage(m: { bytes: number; capBytes: number }): HTMLElement {
   const share = m.capBytes > 0 ? m.bytes / m.capBytes : 1;
   const line = h('p', null, `Photos and videos: ${megabytes(m.bytes)} of ${megabytes(m.capBytes)} (${Math.min(100, Math.round(share * 100))}%).`);
@@ -56,7 +54,6 @@ export function initSetupPage(): void {
   if (!root) return;
   let d: Details;
 
-  /** Switching races changes everything: reload once it's done. */
   const switchTo = async (values: Record<string, string>) => {
     await action('setup.nodata', values);
     toast('Race opened');
@@ -64,14 +61,24 @@ export function initSetupPage(): void {
   };
 
   const newRace = () => {
-    const name = input({ placeholder: 'e.g. Pack 123 2026' });
+    const name = input({ placeholder: 'e.g. Pack 123 2027' });
+    const copyOptions: [string, string][] = [
+      ['', 'None — start fresh'],
+      ...d.races.map((r): [string, string] => [r.relpath, r.relpath]),
+    ];
+    const copyFrom = d.races.length ? select(copyOptions, '') : null;
     void dialog({
       title: 'Start a new race',
-      body: [h('p', null, `A new race gets its own folder${d.dataDir ? ` in ${d.dataDir}` : ''}, with an empty database and photo folders. The current race is kept and can be opened again.`),
-        field('Name', name)],
+      body: [
+        h('p', null, `A new race gets its own folder${d.dataDir ? ` in ${d.dataDir}` : ''}, with an empty database and photo folders. The current race is kept and can be opened again.`),
+        field('Name', name),
+        copyFrom ? field('Copy setup from (optional)', copyFrom, 'Copies groups, awards, scenes, and track settings — without racers or results.') : null,
+      ],
       ok: { label: 'Make Race', run: async () => {
         if (!name.value.trim()) throw new Error('Give the race a name.');
-        await switchTo({ 'ez-new': name.value.trim() });
+        const params: Record<string, string> = { 'ez-new': name.value.trim() };
+        if (copyFrom?.value) params['copy_from'] = copyFrom.value;
+        await switchTo(params);
       } },
     });
   };
@@ -127,12 +134,31 @@ export function initSetupPage(): void {
     }
   };
 
-  const uploadPrefs = async (file: File) => {
-    const form = new FormData();
-    form.set('prefs', file, file.name);
+  const copySetupFromSource = async (source: string) => {
+    if (!source) return;
     try {
-      await action('preferences.upload', form);
-      toast('Preferences loaded');
+      const res = await fetch('api/race/copy-setup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source }),
+      });
+      const data = await res.json() as { ok?: boolean; groups?: number; awards?: number; message?: string };
+      if (!res.ok || !data.ok) throw new Error(data.message || 'Could not copy setup.');
+      toast(`Copied ${plural(data.groups ?? 0, 'group')} and ${plural(data.awards ?? 0, 'award')}`);
+      await load();
+    } catch (err) {
+      failed(err);
+    }
+  };
+
+  const copySetupFromFile = async (file: File) => {
+    const form = new FormData();
+    form.set('file', file, file.name);
+    try {
+      const res = await fetch('api/race/copy-setup', { method: 'POST', body: form });
+      const data = await res.json() as { ok?: boolean; groups?: number; awards?: number; message?: string };
+      if (!res.ok || !data.ok) throw new Error(data.message || 'Could not copy setup from file.');
+      toast(`Copied ${plural(data.groups ?? 0, 'group')} and ${plural(data.awards ?? 0, 'award')} from ${file.name}`);
       await load();
     } catch (err) {
       failed(err);
@@ -173,8 +199,12 @@ export function initSetupPage(): void {
 
   const draw = () => {
     const c = d.counts;
-    const prefsInput = h('input', { type: 'file', accept: '.pref,.txt,text/plain', hidden: true });
-    prefsInput.addEventListener('change', () => { if (prefsInput.files?.[0]) void uploadPrefs(prefsInput.files[0]); });
+    const copyInput = h('input', { type: 'file', accept: '.sqlite,.db,.zip', hidden: true });
+    copyInput.addEventListener('change', () => {
+      const f = copyInput.files?.[0];
+      copyInput.value = '';
+      if (f) void copySetupFromFile(f);
+    });
     const raceInput = h('input', { type: 'file', accept: '.sqlite,.db,.zip', hidden: true });
     raceInput.addEventListener('change', () => {
       const f = raceInput.files?.[0];
@@ -183,6 +213,11 @@ export function initSetupPage(): void {
     });
     const schemaOk = d.schema.status === 'ok';
     const ready = d.configured && schemaOk;
+    const copyable = d.copyableRaces ?? [];
+    const sourcePick = copyable.length
+      ? select(copyable.map((r): [string, string] => [r.id, r.label]), copyable[0]!.id)
+      : null;
+
     clear(root,
       d.locked ? h('div.dn-callout', null, 'Settings are locked on this server: the database can\'t be changed here.') : null,
       d.hosted ? (ready ? section('This race', h('p', null, `${plural(c.nracers, 'racer')}, ${plural(c.nheats, 'scheduled heat')}, `
@@ -209,23 +244,28 @@ export function initSetupPage(): void {
               d.schema.button === 'update' ? 'Update Database' : 'Set Up Database') : null),
         ready ? h('p.dn-kiosk-hint', null, 'Getting this race ready, from the plan to awards, is on ', h('a', { href: './', style: 'color:var(--dn-link)' }, 'Home'), '.') : null),
       ready ? [
-        section('Start from another race',
-          h('p', null, 'A preferences file carries settings, groups and awards from one race to another, such as last year\'s.'),
-          h('div.dn-toolbar', null,
-            h('a.dn-btn', { href: 'preferences', download: 'derbynext.pref' }, 'Save Preferences File'),
-            h('button.dn-btn', { type: 'button', onclick: () => prefsInput.click() }, 'Load Preferences File…'), prefsInput)),
-        section('Back up and restore',
-          h('p', null, 'Download the whole race (.zip with the SQLite database and photos) to open in local DerbyNext, or import a local race file.'),
+        section('Back up and move between Desktop & Hosted',
+          h('p', null, 'One .zip archive holds the SQLite race database and every racer and car photo. Use it to back up, run offline on a trackside laptop, or upload finished results back to a hosted race.'),
           h('div.dn-toolbar', null,
             h('a.dn-btn.dn-btn-primary', { href: 'api/race/download' }, 'Download Race (.zip)'),
-            h('button.dn-btn', { type: 'button', onclick: () => raceInput.click() }, 'Import Local Race (.sqlite or .zip)…'), raceInput,
-            h('a.dn-btn', { href: 'export' }, 'Results & Snapshot'),
-            h('a.dn-btn', { href: 'import?what=snapshot' }, 'Restore a Snapshot'))),
+            h('button.dn-btn', { type: 'button', onclick: () => raceInput.click() }, 'Import Full Race (.zip or .sqlite)…'), raceInput,
+            h('a.dn-btn', { href: 'export' }, 'Download Results (.xlsx / PDF / CSV)'))),
+        section('Copy setup from last year’s race',
+          c.nracers > 0
+            ? h('p.dn-kiosk-hint', null, `This race already has ${plural(c.nracers, 'racer')}. Delete racers below first if you want to replace its groups, awards, and track setup from another race.`)
+            : [
+                h('p', null, 'Copies groups, subgroups, finals, custom awards, scenes, and track/scoring settings into this race — without bringing over old racers, photos, or results.'),
+                sourcePick ? h('div.dn-toolbar', null,
+                  sourcePick,
+                  h('button.dn-btn.dn-btn-primary', { type: 'button', onclick: () => void copySetupFromSource(sourcePick.value) }, 'Copy Setup')) : null,
+                h('div.dn-toolbar', null,
+                  h('button.dn-btn', { type: 'button', onclick: () => copyInput.click() }, 'Copy Setup from File (.zip or .sqlite)…'), copyInput),
+              ] as unknown as HTMLElement),
         section('Clear out',
-          h('p', null, 'For reusing this race. These can\'t be undone, so back up first.'),
+          h('p', null, 'For resetting parts of this race. These can\'t be undone, so download a .zip backup first.'),
           h('div.dn-toolbar', null,
             h('button.dn-btn', { type: 'button', disabled: !c.nresults, onclick: () => purge('results') }, `Delete Results (${c.nresults})`),
-            h('button.dn-btn', { type: 'button', disabled: !c.nheats, onclick: () => purge('schedules') }, `Delete Racing Order (${c.nheats})`),
+            h('button.dn-btn', { type: 'button', disabled: !c.nheats, onclick: () => purge('schedules') }, `Delete Schedules (${c.nheats})`),
             h('button.dn-btn', { type: 'button', disabled: !c.nracers, onclick: () => purge('racers') }, `Delete Racers (${c.nracers})`),
             h('button.dn-btn', { type: 'button', disabled: !c.nawards, onclick: () => purge('awards') }, `Delete Awards (${c.nawards})`)),
           d.locked || d.hosted || d.schema.button !== 're-initialize' ? null : h('div.dn-toolbar', null,

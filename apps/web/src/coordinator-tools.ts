@@ -174,7 +174,9 @@ export function initCoordinatorTools(): void {
     const real = p.rounds.filter((r) => r.roundid !== TEST_ROUNDID);
     clear(roundsBox,
       h('div.dn-page-head', null, h('div.dn-section-label', null, 'Rounds'),
-        h('button.dn-btn', { type: 'button', onclick: newRound }, 'New Round')),
+        h('div.dn-toolbar', null,
+          h('a.dn-btn', { href: 'playlist', title: 'Custom round queue & scene switches' }, 'Queue…'),
+          h('button.dn-btn', { type: 'button', onclick: newRound }, 'New Round'))),
       real.length ? h('div.dn-list', null, real.map(roundRow)) : h('div.dn-empty', null, 'No rounds yet: add racers on Check-In.'));
     const replay = p['replay-state'];
     clear(toolsBox,
@@ -189,9 +191,7 @@ export function initCoordinatorTools(): void {
           { run: () => action('heat.reinstate'), done: 'Results put back' }) }, 'Rerun Last Heat') : null,
         p['last-heat'] === 'recoverable'
           ? h('button.dn-btn', { type: 'button', onclick: () => run('heat.reinstate', {}, 'Results put back') }, 'Undo Rerun') : null,
-        props.hasPlaylist ? h('button.dn-btn', { type: 'button', onclick: () => run('playlist.start', {}, 'Racing order started') }, 'Start Racing Order') : null,
-        h('a.dn-btn', { href: 'playlist' }, 'Racing Order'),
-        h('a.dn-btn', { href: 'timer-test' }, 'Timer Test')),
+        h('a.dn-btn', { href: 'timer-test' }, 'Timer')),
       h('div.dn-section-label', { style: 'margin-top:8px' }, 'Instant replay'),
       h('div', { style: 'display:flex;align-items:center;gap:8px;font-size:13px' },
         h(`span.dn-dot.${replay.connected ? 'ok' : 'warn'}`), replay.connected ? 'Replay connected' : 'No replay station'),
