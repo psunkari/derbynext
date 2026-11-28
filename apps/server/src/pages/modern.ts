@@ -690,7 +690,6 @@ export function registerModernPages(router: Router, app: AppContext): void {
       return;
     }
 
-    const other = repo === 'car' ? 'head' : 'car';
     const body = html`
       <div id="dn-photos-root" data-repo="${repo}" class="dn-photos">
         <div class="dn-photos-head">
@@ -741,9 +740,6 @@ export function registerModernPages(router: Router, app: AppContext): void {
             </div>
             <div id="dn-photos-grid" class="dn-photos-grid"></div>
           </section>
-        </div>
-        <div class="dn-photos-foot">
-          <a href="photos?repo=${other}">${other === 'car' ? 'Car photos' : 'Racer photos'}</a>
         </div>
         <div id="dn-photos-drop" class="dn-photos-drop" hidden><div>Drop pictures to upload</div></div>
         <dialog id="dn-photo-editor" class="dn-photo-editor">
