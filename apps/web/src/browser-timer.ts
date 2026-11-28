@@ -70,8 +70,7 @@ export function initBrowserTimerPage(): void {
     clear(root, h('div.dn-callout', null, h('strong', null, "This browser can't reach a serial port."),
       window.isSecureContext
         ? ' Open this page in Chrome or Edge on a computer (not a phone or tablet), or plug the timer into the computer running DerbyNext and switch on Track Timer on This Computer in Settings.'
-        : [' Web Serial only works on a secure page. Open ', h('a', { href: `https://${location.host}${location.pathname}` },
-          `https://${location.host}${location.pathname}`), ' instead.']));
+        : ` Web Serial only works on a secure page. Open https://${location.host}${location.pathname} instead.`));
     return;
   }
   const serial = maybeSerial;
@@ -90,6 +89,13 @@ export function initBrowserTimerPage(): void {
     messages.unshift(`${new Date().toLocaleTimeString()}  ${line}`);
     messages.length = Math.min(messages.length, MAX_MESSAGES);
     drawMessages();
+  };
+
+  const notifyDisconnected = () => {
+    const body = new URLSearchParams([['message', 'DISCONNECTED']]);
+    if (!navigator.sendBeacon?.('api/actions/timer-message', body)) {
+      void fetch('api/actions/timer-message', { method: 'POST', body, keepalive: true }).catch(() => {});
+    }
   };
 
   const host: TimerHost = {
@@ -122,6 +128,7 @@ export function initBrowserTimerPage(): void {
         ? [['vid', String(info.usbVendorId)], ['pid', String(info.usbProductId ?? 0)]] : [];
     },
     saveOutbox: (outbox) => store(STORE.outbox, outbox.length ? JSON.stringify(outbox) : ''),
+    disconnected: notifyDisconnected,
     changed: () => draw(),
   };
   const timer = new TimerClient(host, savedOutbox());
@@ -155,16 +162,18 @@ export function initBrowserTimerPage(): void {
   const stopButton = h('button.dn-btn', { type: 'button', onclick: () => { enabled = !enabled; if (enabled) timer.searchNow(); draw(); } }, 'Stop');
 
   clear(root,
+    h('div.dn-callout', { style: 'border-left:4px solid var(--dn-warning)' },
+      h('strong', null, 'Do not close this window or tab while racing — closing it will disconnect the track timer.'),
+      h('span', { style: 'color:var(--dn-muted)' },
+        'It keeps running in the background while you use DerbyNext in other tabs or windows.')),
     h('div.dn-coord-grid', null,
       h('div.dn-stack', null,
         h('div.dn-card.dn-stack', null,
           h('h2.dn-section-title', null, 'Track timer'), status,
-          h('div.dn-toolbar', null, connect, stopButton,
-            h('a.dn-btn', { href: 'timer-test' }, 'Timer Test')),
-          h('p.dn-kiosk-hint', null, 'Keep this page open while racing; closing it disconnects the timer. It keeps working in a background tab.')),
+          h('div.dn-toolbar', null, connect, stopButton)),
         h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Connection to DerbyNext'), connection),
-        h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Racing'), racing),
-        h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Messages'), messageList)),
+        h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Timer status'), racing),
+        h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Debug log'), messageList)),
       h('div.dn-stack', null,
         h('div.dn-card.dn-stack', null, h('h2.dn-section-title', null, 'Serial ports'),
           h('p.dn-kiosk-hint', null, 'Ports this site may use. Tap one to use only it; tap it again to try them all.'),
@@ -212,8 +221,8 @@ export function initBrowserTimerPage(): void {
 
     const waiting = timer.waiting > 0 ? `${timer.waiting} message${timer.waiting === 1 ? '' : 's'} waiting to be sent.` : '';
     if (timer.refusal === 'Not authorized' || /authoriz/i.test(timer.refusal)) {
-      clear(connection, dotted('err', 'DerbyNext refused the timer', 'Sign in again as the Race Coordinator, then come back to this page.'),
-        h('a.dn-btn', { href: `login?next=${encodeURIComponent(location.pathname)}` }, 'Sign In'));
+      clear(connection, dotted('err', 'DerbyNext refused the timer',
+        'Sign in as the Race Coordinator in your main DerbyNext tab, then reload this window.'));
     } else if (!timer.online) {
       clear(connection, dotted('err', "Can't reach DerbyNext",
         `Racing goes on: results wait here and are sent when the connection is back. ${waiting}`));
@@ -288,6 +297,10 @@ export function initBrowserTimerPage(): void {
 
   window.addEventListener('beforeunload', (event) => {
     if (timer.device || timer.waiting > 0) event.preventDefault();
+  });
+  window.addEventListener('pagehide', () => {
+    if (timer.device) notifyDisconnected();
+    void timer.disconnect();
   });
   // A port this site may use plugged in (or back in)
   serial.addEventListener('connect', () => { void refreshPorts().then(() => timer.searchNow()); });

@@ -301,6 +301,7 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
     try { return process.env.DERBYNEXT_GCS_ENDPOINT ? ' ' + new URL(process.env.DERBYNEXT_GCS_ENDPOINT).origin : ''; } catch { return ''; }
   })();
   const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    + "worker-src 'self' blob:; "
     + `img-src 'self' data: blob: https://storage.googleapis.com${gcsOrigin}; `
     + `media-src 'self' blob: https://storage.googleapis.com${gcsOrigin}; `
     + "connect-src 'self'; frame-ancestors 'self'; base-uri 'self'";

@@ -7,11 +7,11 @@
 // protocol on its standard input and output (like the fake FastTrack timer).
 
 import { execFile, spawn } from 'node:child_process';
-import { constants, existsSync, openSync, readdirSync, realpathSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, openSync, readdirSync, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { join } from 'node:path';
-import { ReadStream, WriteStream } from 'node:tty';
+import { ReadStream } from 'node:tty';
 import { promisify } from 'node:util';
 import type { RawPort } from './line-port.ts';
 import type { Profile } from './profiles.ts';
@@ -86,6 +86,7 @@ class StreamPort implements RawPort {
   readonly #dataListeners: ((chunk: string) => void)[] = [];
   readonly #closeListeners: ((err: Error | null) => void)[] = [];
   #closed = false;
+  #closePromise: Promise<void> | null = null;
 
   constructor(name: string, write: (data: string) => Promise<void>, close: () => Promise<void>) {
     this.name = name;
@@ -104,9 +105,8 @@ class StreamPort implements RawPort {
   onData(listener: (chunk: string) => void): void { this.#dataListeners.push(listener); }
   onClose(listener: (err: Error | null) => void): void { this.#closeListeners.push(listener); }
   async close(): Promise<void> {
-    if (this.#closed) return;
     this.ended(null);
-    await this.#close();
+    await (this.#closePromise ??= this.#close());
   }
 }
 
@@ -115,6 +115,7 @@ export async function openSerialPort(path: string, params: Profile['params']): P
   if (platform() === 'win32') return openWindowsPort(path, params);
   // O_NONBLOCK so opening doesn't wait for a modem; the tty streams cope
   const fd = openSync(path, constants.O_RDWR | constants.O_NOCTTY | constants.O_NONBLOCK);
+  const stat = fstatSync(fd);
   try {
     // stty on our own open file: macOS drops the settings when the last open file closes
     await new Promise<void>((resolve, reject) => {
@@ -125,22 +126,44 @@ export async function openSerialPort(path: string, params: Profile['params']): P
       stty.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`stty: ${err.trim() || `exit ${code}`}`)));
     });
   } catch (err) {
-    try { await (await open(path, 'r')).close(); } catch { /* */ }
+    try { closeSync(fd); } catch { /* already closed */ }
     throw err;
   }
-  const input = new ReadStream(fd);
-  const output = new WriteStream(fd);
-  input.setEncoding('latin1');
+  let stream: ReadStream;
+  try {
+    stream = new ReadStream(fd);
+  } catch (err) {
+    try { closeSync(fd); } catch { /* already closed */ }
+    throw err;
+  }
+  stream.setEncoding('latin1');
   const port = new StreamPort(path, (data) => new Promise((resolve, reject) => {
-    output.write(Buffer.from(data, 'latin1'), (err) => err ? reject(err) : resolve());
+    stream.write(Buffer.from(data, 'latin1'), (err) => err ? reject(err) : resolve());
   }), async () => {
-    input.destroy();
-    output.destroy();
+    await new Promise<void>((resolve) => {
+      if (stream.closed) {
+        resolve();
+        return;
+      }
+      const timer = setTimeout(resolve, 200);
+      timer.unref();
+      stream.once('close', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      stream.destroy();
+    });
+    // macOS libuv uv_tty_init can leave the original fd open after stream destruction
+    try {
+      const cur = fstatSync(fd);
+      if (cur.dev === stat.dev && cur.ino === stat.ino && cur.rdev === stat.rdev) closeSync(fd);
+    } catch {
+      // already closed
+    }
   });
-  input.on('data', (chunk: string) => port.data(chunk));
-  input.on('error', (err) => port.ended(err));
-  input.on('close', () => port.ended(null));
-  output.on('error', (err) => port.ended(err));
+  stream.on('data', (chunk: string) => port.data(chunk));
+  stream.on('error', (err) => port.ended(err));
+  stream.on('close', () => port.ended(null));
   return port;
 }
 

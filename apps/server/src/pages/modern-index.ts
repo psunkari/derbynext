@@ -125,7 +125,7 @@ export function registerMorePages(router: Router, app: AppContext): void {
     intro: 'Connect the track timer (USB on this computer or Browser Timer on a trackside laptop), rehearse with Simulated Timer, and run test heats.',
     permission: Permission.ControlRace,
     root: 'dn-timer-test-root',
-    actions: () => html`<a class="dn-btn" href="timer">Open Browser Timer</a><a class="dn-btn dn-btn-primary" href="coordinator">Race Console</a>`,
+    actions: () => html`<a class="dn-btn" href="timer" target="_blank" rel="noopener">Open Browser Timer</a><a class="dn-btn dn-btn-primary" href="coordinator">Race Console</a>`,
     beforeRoot: (ctx) => {
       const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
       if ((perms & Permission.SetUp) === 0) return html``;
@@ -139,7 +139,7 @@ export function registerMorePages(router: Router, app: AppContext): void {
             </div>
           </div>
           <div class="dn-toolbar">
-            <a class="dn-btn dn-btn-primary" href="timer">Open Browser Timer</a>
+            <a class="dn-btn dn-btn-primary" href="timer" target="_blank" rel="noopener">Open Browser Timer</a>
             <a class="dn-btn" href="devices">Pair Dedicated Timer Laptop</a>
           </div>
         </div>` : html`<form id="dn-local-timer-form" class="dn-card" style="display:flex;flex-direction:column;gap:12px;">
@@ -147,7 +147,7 @@ export function registerMorePages(router: Router, app: AppContext): void {
             <div>
               <h2 style="margin:0;font-size:16px;">Track Timer on This Computer</h2>
               <div style="font-size:12px;color:var(--dn-muted);max-width:520px;margin-top:4px;">
-                Plug the track timer into this computer (USB or USB-to-serial) and switch this on. If the track is connected to a different laptop, open <a href="timer" style="color:var(--dn-link)">Browser Timer</a> there instead.
+                Plug the track timer into this computer (USB or USB-to-serial) and switch this on. If the track is connected to a different laptop, open <a href="timer" target="_blank" rel="noopener" style="color:var(--dn-link)">Browser Timer</a> there instead.
               </div>
             </div>
             <label class="dn-switch">
@@ -216,13 +216,11 @@ export function registerMorePages(router: Router, app: AppContext): void {
   registerModernPage(router, app, {
     path: '/timer',
     title: 'Browser Timer',
-    nav: 'timer-test',
-    phase: 'Prepare',
-    intro: 'Run the track timer from this computer over its USB cable, in Chrome or Edge, with nothing to install. Use it when DerbyNext runs somewhere else.',
+    heading: 'Browser Timer',
+    bare: true,
     // A Timer (a paired timer laptop, hosted) runs it too: it only sends what the timer reports
     permission: Permission.SetUp | Permission.TimerMessage,
     root: 'dn-timer-root',
-    actions: () => html`<a class="dn-btn" href="timer-test">Timer</a>`,
   });
   registerModernPage(router, app, {
     path: '/replay',

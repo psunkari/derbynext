@@ -18,6 +18,7 @@ import { findOrCreatePartition, insertNewRacer } from '../src/domain/racers.ts';
 import { setCurrentHeat } from '../src/domain/racing.ts';
 import {
   decodeTimerFlags,
+  hasRemoteStart,
   sendTimerAssignments,
   TimerState,
   TIMER_CONNECTED,
@@ -307,6 +308,16 @@ test('timer-message state transitions: HELLO competing, IDENTIFIED, STARTED, FIN
     // 10. confirmed=0 sets TIMER_UNCONFIRMED
     await send({ message: 'IDENTIFIED', confirmed: '0' }, 'Agent<1>');
     assert.equal((await TimerState.load(tdb)).is(TIMER_UNCONFIRMED), true);
+
+    // 11. DISCONNECTED immediately moves STAGING -> TIMER_NOT_CONNECTED and clears timer_current/remote-start
+    await tsettings.set('timer_state', `${TIMER_STAGING}+${Math.floor(Date.now() / 1000)}++`);
+    await tsettings.set('timer_current', '1#1');
+    await tsettings.set('remote-start', Math.floor(Date.now() / 1000));
+    const disc = await send({ message: 'DISCONNECTED', 'remote-start': 'YES' }, 'Agent<1>');
+    assert.equal(disc.ok, true);
+    assert.equal((await TimerState.load(tdb)).is(TIMER_NOT_CONNECTED), true);
+    assert.equal((await Settings.load(tdb)).get('timer_current'), '');
+    assert.equal(hasRemoteStart(await Settings.load(tdb)), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

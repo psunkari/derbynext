@@ -215,6 +215,13 @@ async function timerConversationInTx(
       }
     } else if (message === 'FLAGS') {
       await decodeTimerFlags(db, post);
+    } else if (message === 'DISCONNECTED') {
+      timerState.toState(TIMER_NOT_CONNECTED);
+      await setHasRemoteStart(db, false);
+      await settings.set('timer_current', '');
+      await logEvent(db, 'The timer disconnected');
+      await timerState.write(false);
+      return reply;
     } else {
       refuse('notunderstood', `Message ${message ?? ''} not recognized.`);
     }
@@ -324,7 +331,7 @@ export function timerMessageHandler(app: AppContext, log: (line: string) => void
       return { ok: false, code: 'notauthorized', message: 'Not authorized -- please see race coordinator', values: { 'remote-log': false }, setCookies };
     }
     // Timer software is talking to us (the simulated timer steps aside)
-    noteRealTimerContact();
+    if (P('message') !== 'DISCONNECTED') noteRealTimerContact();
 
     // Every timer message but heartbeats goes in the race log.
     if (P('message') !== 'HEARTBEAT') {

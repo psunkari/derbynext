@@ -12,6 +12,7 @@ export interface SerialPortLike {
   getInfo(): SerialPortInfo;
   open(options: { baudRate: number; dataBits?: number; stopBits?: number; parity?: 'none' | 'even' | 'odd'; bufferSize?: number }): Promise<void>;
   close(): Promise<void>;
+  setSignals?(signals: { dataTerminalReady?: boolean; requestToSend?: boolean }): Promise<void>;
   readonly readable: ReadableStream<Uint8Array> | null;
   readonly writable: WritableStream<Uint8Array> | null;
 }
@@ -41,12 +42,15 @@ export function namePorts(ports: SerialPortLike[]): Map<string, SerialPortLike> 
 
 /** Opens a port at the profile's speed, bits and parity. */
 export async function openWebSerialPort(name: string, port: SerialPortLike, params: Profile['params']): Promise<RawPort> {
+  if (port.readable || port.writable) await port.close().catch(() => {});
   await port.open({
     baudRate: params.baud,
     dataBits: params.data || 8,
     stopBits: params.stop === 2 ? 2 : 1,
     parity: params.parity === 1 ? 'odd' : params.parity === 2 ? 'even' : 'none',
   });
+  // Match POSIX open() DTR/RTS assertion for RS-232 adapters and powered timers
+  await port.setSignals?.({ dataTerminalReady: true, requestToSend: true }).catch(() => {});
   return new WebSerialPort(name, port);
 }
 
@@ -56,6 +60,7 @@ class WebSerialPort implements RawPort {
   readonly #dataListeners: ((chunk: string) => void)[] = [];
   readonly #closeListeners: ((err: Error | null) => void)[] = [];
   #reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  #writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   #reading: Promise<void>;
   #closing = false;
   #closed = false;
@@ -77,6 +82,7 @@ class WebSerialPort implements RawPort {
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
+          failure = null;
           // The timers speak plain bytes: one character each
           let chunk = '';
           for (const b of value) chunk += String.fromCharCode(b);
@@ -106,9 +112,11 @@ class WebSerialPort implements RawPort {
     const bytes = new Uint8Array(data.length);
     for (let i = 0; i < data.length; ++i) bytes[i] = data.charCodeAt(i) & 0xff;
     const writer = writable.getWriter();
+    this.#writer = writer;
     try {
       await writer.write(bytes);
     } finally {
+      if (this.#writer === writer) this.#writer = null;
       writer.releaseLock();
     }
   }
@@ -120,6 +128,8 @@ class WebSerialPort implements RawPort {
     if (this.#closing) return;
     this.#closing = true;
     await this.#reader?.cancel().catch(() => {});
+    await this.#writer?.abort().catch(() => {});
+    this.#writer = null;
     await this.#reading;
     await this.#port.close().catch(() => {});
     this.#finish(null);
@@ -141,24 +151,44 @@ onmessage = (e) => {
   } catch {
     return null;
   }
-  const waiting = new Map<number, () => void>();
+  const waiting = new Map<number, { fn: () => void; ms: number; fallback?: ReturnType<typeof globalThis.setTimeout> }>();
   let next = 1;
+  let dead = false;
+  const scheduleFallback = (id: number, entry: { fn: () => void; ms: number; fallback?: ReturnType<typeof globalThis.setTimeout> }) => {
+    entry.fallback = globalThis.setTimeout(() => {
+      waiting.delete(id);
+      entry.fn();
+    }, entry.ms);
+  };
+  const fallbackAll = () => {
+    if (dead) return;
+    dead = true;
+    for (const [id, entry] of waiting) scheduleFallback(id, entry);
+  };
+  worker.onerror = fallbackAll;
+  worker.onmessageerror = fallbackAll;
   worker.onmessage = (e: MessageEvent<number>) => {
-    const fn = waiting.get(e.data);
+    const entry = waiting.get(e.data);
     waiting.delete(e.data);
-    fn?.();
+    entry?.fn();
   };
   return {
     setTimeout(fn, ms) {
       const id = next++;
-      waiting.set(id, fn);
-      worker.postMessage([id, Math.max(0, ms)]);
+      const delay = Math.max(0, ms);
+      const entry = { fn, ms: delay };
+      waiting.set(id, entry);
+      if (dead) scheduleFallback(id, entry);
+      else worker.postMessage([id, delay]);
       return id;
     },
     clearTimeout(handle) {
-      if (typeof handle !== 'number' || !waiting.has(handle)) return;
+      if (typeof handle !== 'number') return;
+      const entry = waiting.get(handle);
+      if (!entry) return;
       waiting.delete(handle);
-      worker.postMessage([handle, null]);
+      if (entry.fallback !== undefined) globalThis.clearTimeout(entry.fallback);
+      if (!dead) worker.postMessage([handle, null]);
     },
   };
 }

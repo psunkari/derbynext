@@ -4,12 +4,23 @@
 
 import { ApiError, action, byId, checkbox, clear, dialog, failed, field, h, input, query, select } from './ui.ts';
 
-interface TimerState { lanes: number; state: number; icon: string; 'remote-start': boolean; message: string }
+interface TimerState {
+  lanes: number;
+  state: number;
+  icon: string;
+  'remote-start': boolean;
+  'last-contact'?: number | string;
+  message: string;
+}
 interface Poll {
-  'current-heat': { now_racing: boolean; roundid: number };
+  'current-heat': { now_racing: boolean; roundid: number; heat?: number; class?: string };
   'timer-state': TimerState;
   'timer-details': { type: string; human: string; ident: string; options: string };
-  tt: { heat: number; mask: number; results: { lane: number; time?: string; place?: string }[] };
+  tt: {
+    heat: number | string;
+    mask: number | string;
+    results: { lane: number | string; time?: number | string; place?: number | string }[];
+  };
   cease?: boolean;
 }
 interface Flag { name: string; description: string; type: string; value: string }
@@ -44,6 +55,7 @@ export function initTimerTestPage(): void {
       'reverse-lanes': (ev.target as HTMLInputElement).checked ? 1 : 0, 'reverse-lanes-checkbox': 1 }).catch(failed),
   });
   const laneTable = h('tbody');
+  const resultsNote = h('p.dn-kiosk-hint');
   const logText = h('pre.dn-timer-log');
   const logWhere = h('span.dn-kiosk-hint');
   const sendLogs = checkbox('The timer keeps a log of what it says (shown below)', props.sendLogs, {
@@ -51,11 +63,23 @@ export function initTimerTestPage(): void {
   });
 
   const drawLanes = () => {
-    const mask = poll?.tt.mask ?? 0;
+    const mask = Number(poll?.tt.mask ?? 0);
+    const inTest = poll?.['current-heat'].roundid === TEST_ROUNDID && poll['current-heat'].now_racing;
+    if (results.length > 0 && shownHeat > 0) {
+      resultsNote.textContent = `Showing times from test heat #${shownHeat}${inTest ? ` (next up: test heat #${poll?.['current-heat'].heat ?? '?'})` : ''}.`;
+    } else if (inTest) {
+      resultsNote.textContent = `Waiting for test heat #${poll?.['current-heat'].heat ?? '?'} — close the start gate, then drop it and trip each lane sensor.`;
+    } else {
+      resultsNote.textContent = 'Check "Run test heats" above to arm the timer and capture lane times.';
+    }
     clear(laneTable, Array.from({ length: Math.max(lanes, 1) }, (_, i) => {
       const bit = 1 << i;
-      const r = results.find((x) => x.lane === i + 1);
+      const r = results.find((x) => Number(x.lane) === i + 1);
       const occupied = (mask & bit) === 0;
+      const timeText = r?.time !== undefined && r.time !== ''
+        ? (typeof r.time === 'number' ? r.time.toFixed(4) : String(r.time))
+        : '';
+      const placeText = r?.place !== undefined && r.place !== '' ? String(r.place) : '';
       return h('tr', null,
         h('td', null, String(i + 1)),
         h('td', null, h(`button.dn-btn${occupied ? '.dn-btn-primary' : ''}`, { type: 'button', onclick: async () => {
@@ -67,24 +91,60 @@ export function initTimerTestPage(): void {
             failed(err);
           }
         } }, occupied ? 'Car' : 'Empty')),
-        h('td.num', null, r?.time ?? ''),
-        h('td.num', null, r?.place ?? ''));
+        h('td.num', null, timeText),
+        h('td.num', null, placeText));
     }));
+  };
+
+  const stateExplanation = (state: number, heat: Poll['current-heat'], inTest: boolean): string => {
+    switch (state) {
+      case 1:
+        return 'No timer is connected yet. Switch on Track Timer on This Computer above, open Browser Timer in Chrome/Edge, or turn on Simulated Timer.';
+      case 2:
+        return 'Timer is connected and idle. Check "Run test heats" below to stage a test heat and verify gate and lane sensors.';
+      case 3:
+        return inTest
+          ? `Test heat #${heat.heat ?? '?'} is staged on the timer. Close the start gate, then drop it and trip each lane's finish sensor to see times below.`
+          : 'A race heat is staged on the timer and waiting for the start gate to drop.';
+      case 4:
+        return 'Start gate dropped — timer is running and waiting for cars to cross the finish sensors.';
+      case 5:
+        return 'Timer reported a problem or stopped answering. Check the cable, power, and Timer log on the right.';
+      case 6:
+        return 'Timer software connected and is probing serial ports to identify the track timer.';
+      case 7:
+        return 'Timer model was selected manually (cannot be auto-probed). Run a test heat to confirm it responds.';
+      default:
+        return '';
+    }
   };
 
   const drawStatus = () => {
     if (!poll) return;
     const t = poll['timer-state'];
+    const c = poll['current-heat'];
     const d = poll['timer-details'];
-    const inTest = poll['current-heat'].roundid === TEST_ROUNDID && poll['current-heat'].now_racing;
+    const inTest = c.roundid === TEST_ROUNDID && c.now_racing;
     testing.box.checked = inTest;
     startBtn.hidden = !inTest || !t['remote-start'];
+    const explanation = stateExplanation(t.state, c, inTest);
+    const activeHeat = inTest
+      ? `Test heat #${c.heat ?? '?'}`
+      : c.now_racing ? `${c.class ? `${c.class} ` : ''}heat #${c.heat ?? '?'}` : 'Idle';
+    const lc = Number(t['last-contact']);
+    const heartbeat = Number.isFinite(lc) && lc > 0
+      ? `Last heartbeat: ${Math.max(0, Math.floor(Date.now() / 1000) - lc)}s ago`
+      : '';
+    const summary = t.state !== 1
+      ? [`Active: ${activeHeat}`, `Lanes: ${t.lanes || lanes || '?'}`,
+          `Start: ${t['remote-start'] ? 'Automatic gate release' : 'Manual gate'}`, heartbeat].filter(Boolean).join(' · ')
+      : '';
     clear(status,
       h('div', { style: 'display:flex;align-items:center;gap:10px' },
         h(`span.dn-dot.${STATE_CLASS[t.state] ?? 'warn'}`), h('strong', null, t.message)),
-      [d.human || d.type, d.ident, d.options].filter(Boolean).map((line) => h('div.dn-kiosk-hint', null, line)),
-      t.state === 1 ? h('p.dn-kiosk-hint', null,
-        'No timer is connected yet. Switch on Track Timer on This Computer above, open Browser Timer on a trackside laptop, or turn on Simulated Timer to rehearse.') : null);
+      explanation ? h('p.dn-kiosk-hint', null, explanation) : null,
+      summary ? h('div.dn-kiosk-hint', null, summary) : null,
+      [d.human || d.type, d.ident, d.options].filter(Boolean).map((line) => h('div.dn-kiosk-hint', null, line)));
   };
 
   const timerSettings = async () => {
@@ -138,6 +198,7 @@ export function initTimerTestPage(): void {
           testing.label,
           h('div.dn-form-row', null, field('Lanes on the track', laneCount), h('div', null, reverse.label)),
           h('p.dn-kiosk-hint', null, 'Tap a lane to mark it empty or with a car. Results show here as the timer reports them.'),
+          resultsNote,
           h('div.dn-table-wrap', null, h('table.dn-table', null,
             h('thead', null, h('tr', null, h('th', null, 'Lane'), h('th', null, 'Car?'), h('th.num', null, 'Time'), h('th.num', null, 'Place'))),
             laneTable)),
@@ -150,12 +211,17 @@ export function initTimerTestPage(): void {
   const tick = async () => {
     try {
       poll = await query('poll.timer.test') as unknown as Poll;
-      if (poll.tt.heat !== shownHeat) {
-        shownHeat = poll.tt.heat;
+      if (lanes === 0 && poll['timer-state'].lanes > 0) {
+        lanes = poll['timer-state'].lanes;
+        laneCount.value = String(lanes);
+      }
+      const heatNum = Number(poll.tt.heat ?? -1);
+      if (heatNum !== shownHeat) {
+        shownHeat = heatNum;
         results = [];
       }
       for (const r of poll.tt.results) {
-        const at = results.findIndex((x) => x.lane === r.lane);
+        const at = results.findIndex((x) => Number(x.lane) === Number(r.lane));
         if (at >= 0) results[at] = { ...results[at], ...r };
         else results.push(r);
       }
