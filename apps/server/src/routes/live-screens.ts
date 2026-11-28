@@ -1,7 +1,8 @@
 // Polls the race-day screens make every couple of seconds:
 //   query.poll.coordinator, query.poll, query.poll.results, query.poll.kiosk
 
-import { field, query, type RunContext } from '../calls/define.ts';
+import { field, query, refuse, type RunContext } from '../calls/define.ts';
+import { hosted } from '../db/race-db.ts';
 import { currentSchema } from '../db/schema.ts';
 import type { Settings } from '../db/settings.ts';
 import { sqlDateTime, type TypedDb } from '../db/typed-db.ts';
@@ -262,7 +263,10 @@ export const pollKiosk = query({
   name: 'poll.kiosk',
   ready: currentSchema,
   input: { address: field.optText() },
-  async run({ db }, { address }) {
+  async run({ db, hasPermission }, { address }) {
+    if (hosted() && !hasPermission(Permission.PresentAwards | Permission.ViewRaceResults)) {
+      refuse('notauthorized', 'Not authorized', {}, 403);
+    }
     await maybeApplyPlaylistScene(db);
     return { 'kiosk-setting': address !== undefined ? await kioskPage(db, address) : null };
   },

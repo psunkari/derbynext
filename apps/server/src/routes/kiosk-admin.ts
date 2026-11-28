@@ -3,6 +3,7 @@
 
 import type { SessionInfo } from '../app-context.ts';
 import { action, field, query, refuse } from '../calls/define.ts';
+import { hosted } from '../db/race-db.ts';
 import { currentSchema } from '../db/schema.ts';
 import type { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
@@ -74,7 +75,12 @@ export const sceneListQuery = query({
   name: 'scene.list',
   ready: currentSchema,
   input: {},
-  run: async ({ db }) => ({ scenes: await sceneList(db) }),
+  async run({ db, hasPermission }) {
+    if (hosted() && !hasPermission(Permission.PresentAwards | Permission.ViewRaceResults)) {
+      refuse('notauthorized', 'Not authorized', {}, 403);
+    }
+    return { scenes: await sceneList(db) };
+  },
 });
 
 export const sceneAdd = action({

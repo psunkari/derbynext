@@ -3,6 +3,7 @@
 
 import { racerName } from '../domain/race-events.ts';
 import { action, field, query, refuse } from '../calls/define.ts';
+import { hosted } from '../db/race-db.ts';
 import { currentSchema } from '../db/schema.ts';
 import type { Settings } from '../db/settings.ts';
 import type { SqlValue, TypedDb } from '../db/typed-db.ts';
@@ -387,6 +388,9 @@ export const awardCurrent = query({
   ready: currentSchema,
   input: {},
   async run({ db, settings, session, hasPermission }) {
+    if (hosted() && !hasPermission(Permission.PresentAwards | Permission.ViewRaceResults)) {
+      refuse('notauthorized', 'Not authorized', {}, 403);
+    }
     const started = performance.now();
     let unrecognized = false;
     const award = await currentAward(db, settings, session.cwd, () => { unrecognized = true; });

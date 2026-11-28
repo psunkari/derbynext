@@ -6,6 +6,7 @@ import { racerName, heatName } from '../domain/race-events.ts';
 import { existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { action, field, query, refuse } from '../calls/define.ts';
+import { hosted } from '../db/race-db.ts';
 import { currentSchema } from '../db/schema.ts';
 import type { SqlValue } from '../db/typed-db.ts';
 import { jsonAllClasses } from '../domain/groups.ts';
@@ -64,12 +65,15 @@ const NUMERIC = /^\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$/;
 const isSecret = (key: string) => key.includes('password') || key.includes('secret') || key.includes('salt');
 const READS_SECRETS = Permission.SetUp | Permission.Judging;
 
+const HOSTED_READ = Permission.ViewRaceResults | Permission.PresentAwards | Permission.TimerMessage;
+
 /** The settings asked for (key: a comma-separated list), or all of them. */
 export const settingsList = query({
   name: 'settings.list',
   ready: currentSchema,
   input: { key: field.optText() },
   async run({ db, session, hasPermission }, input) {
+    if (hosted() && !hasPermission(HOSTED_READ)) refuse('notauthorized', 'Not authorized', {}, 403);
     const secrets = hasPermission(READS_SECRETS);
     const settings: Record<string, string | null> = {};
     if (hasPermission(Permission.SetUp)) settings['db-connection'] = session.connection;
@@ -91,7 +95,10 @@ export const classList = query({
   name: 'class.list',
   ready: currentSchema,
   input: {},
-  run: async ({ db }) => ({ classes: await jsonAllClasses(db) }),
+  async run({ db, hasPermission }) {
+    if (hosted() && !hasPermission(HOSTED_READ)) refuse('notauthorized', 'Not authorized', {}, 403);
+    return { classes: await jsonAllClasses(db) };
+  },
 });
 
 /**

@@ -1,11 +1,15 @@
 // Messages between the replay camera and its viewers (WebRTC signaling) when
 // there's no websocket server: send one, or collect those waiting.
 
-import { action, field, ReplySink } from '../calls/define.ts';
+import { action, field, refuse, ReplySink } from '../calls/define.ts';
+import { hosted } from '../db/race-db.ts';
 import { currentSchema, tableExists } from '../db/schema.ts';
 import type { TypedDb } from '../db/typed-db.ts';
 import { runSqlScript } from '../engine/sql-script.ts';
 import { jsonCompact, jsonDecode } from '../http/wire-json.ts';
+import { Permission } from '../session/permissions.ts';
+
+const SIGNAL_PERM = Permission.ControlRace | Permission.TimerMessage | Permission.PresentAwards;
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
@@ -23,7 +27,8 @@ export const messageSend = action({
   name: 'message.send',
   ready: currentSchema,
   input: { message: field.textOr(''), recipient: field.optText() },
-  async run({ db }, input) {
+  async run({ db, hasPermission }, input) {
+    if (hosted() && !hasPermission(SIGNAL_PERM)) refuse('notauthorized', 'Not authorized', {}, 403);
     if (!await tableExists(db, 'MessageQueue')) await runSqlScript(db, 'message-queue-table', new ReplySink());
     let message: unknown = null;
     try { message = JSON.parse(input.message); } catch { /* plain text */ }
@@ -42,7 +47,8 @@ export const messageRetrieve = action({
   name: 'message.retrieve',
   ready: currentSchema,
   input: { recipient: field.textOr('') },
-  async run({ db }, { recipient }) {
+  async run({ db, hasPermission }, { recipient }) {
+    if (hosted() && !hasPermission(SIGNAL_PERM)) refuse('notauthorized', 'Not authorized', {}, 403);
     if (!await tableExists(db, 'MessageQueue')) return { messages: [] };
     await db.run('DELETE FROM MessageQueue WHERE expiration < :now', { now: nowSeconds() });
     const messages: unknown[] = [];

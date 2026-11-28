@@ -1,6 +1,7 @@
 // Check-in: checking a racer in or out, and the check-in roster.
 
 import { racerName, heatName } from '../domain/race-events.ts';
+import { hosted } from '../db/race-db.ts';
 import { currentSchema } from '../db/schema.ts';
 import { Photos } from '../domain/photos.ts';
 import {
@@ -92,7 +93,10 @@ export const racerList = query({
     racerid: field.optInt(),
     barcode: field.optText(),
   },
-  async run({ db, session }, input) {
+  async run({ db, session, hasPermission }, input) {
+    if ((hosted() || input.barcode) && !hasPermission(Permission.CheckInRacers)) {
+      refuse('notauthorized', 'Not authorized -- please see race coordinator', {}, 403);
+    }
     const photos = await Photos.load(db, session.cwd);
     const headshot = photos.head().lookup(input.render);
     const carphoto = photos.car().lookup(input.render);

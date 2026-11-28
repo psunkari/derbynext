@@ -14,6 +14,7 @@ import { currentSchema, NO_RACE, notReadyMessage } from '../db/schema.ts';
 import { Settings } from '../db/settings.ts';
 import { TypedDb } from '../db/typed-db.ts';
 import { raceDb } from '../db/race-db.ts';
+import { Permission } from '../session/permissions.ts';
 import { TIMER_TEST_ROUNDID } from '../db/types.ts';
 import { Replay } from '../domain/replay.ts';
 import { isAllZeroes, parseHeatResults, writeHeatResults } from '../domain/heat-results.ts';
@@ -302,6 +303,9 @@ export function timerMessageHandler(app: AppContext, log: (line: string) => void
     const settings = await Settings.load(db);
     const P = (k: string): string | undefined => post.get(k);
     const userAgent = req.headers['user-agent'] ?? null;
+    if ((info.permissions & Permission.TimerMessage) === 0) {
+      return { ok: false, code: 'notauthorized', message: 'Not authorized -- please see race coordinator', values: { 'remote-log': false }, setCookies };
+    }
     // Timer software is talking to us (the simulated timer steps aside)
     noteRealTimerContact();
 
