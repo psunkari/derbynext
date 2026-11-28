@@ -12,15 +12,17 @@ import { currentSchema } from './db/schema.ts';
 import type { TypedDb } from './db/typed-db.ts';
 import { raceDb } from './db/race-db.ts';
 import type { OpenedSession, PageEnvironment, Session } from './pages/pages.ts';
-import { authorize, EnvironmentCache, openSession, SESSION_COOKIE, toInt, toStr } from './session/node-sessions.ts';
+import { authorize, EnvironmentCache, openSession, SESSION_COOKIE, sessionCookieHeader, toInt, toStr } from './session/node-sessions.ts';
 import type { Environment } from './session/node-sessions.ts';
-import type { SessionData, Sessions } from './session/store.ts';
+import { newSessionId, type SessionData, type Sessions } from './session/store.ts';
 
 export interface SessionChanges {
   set?: { address?: string };
   orPermissions?: number;
   /** Leave set-up mode and log in as the config's post-setup role. */
   postSetupLogin?: boolean;
+  /** Mint a fresh session ID and destroy the previous one (prevents session fixation on role login). */
+  rotateSession?: boolean;
   /** Session values to set (undefined removes one). */
   write?: Record<string, unknown>;
 }
@@ -34,6 +36,7 @@ export interface SessionInfo {
   permissions: number;
   address: string | null;
   barcode_action: string | null;
+  ok_to_vote?: boolean;
   anonymous_permissions: number;
   roles: { name: string; interactive: boolean }[];
   configured: boolean;
@@ -92,6 +95,7 @@ function toPageSession(info: SessionInfo): Session {
     address: info.address,
     anonymousPermissions: info.anonymous_permissions,
     barcodeAction: info.barcode_action,
+    ...(info.ok_to_vote ? { okToVote: true } : {}),
     ...(info.account ? { account: { email: info.account.email, name: info.account.name, raceRole: info.account.race_role, ...(info.account.helping ? { helping: true } : {}) } } : {}),
     ...(info.device ? { device: info.device } : {}),
   };
@@ -118,6 +122,7 @@ export class AppContext {
       permissions: toInt(view.permissions),
       address: toStr(view.address),
       barcode_action: toStr(view['barcode-action']),
+      ...(view['ok-to-vote'] ? { ok_to_vote: true } : {}),
       anonymous_permissions: env.roles.find((r) => r.name === '')?.permissions ?? 0,
       roles: env.roles.map((r) => ({ name: r.name, interactive: r.interactive })),
       configured: env.configured,
@@ -165,7 +170,7 @@ export class AppContext {
   async updateSession(req: IncomingMessage, cookie: string | undefined, changes: SessionChanges): Promise<SessionResult> {
     const env = await this.environment();
     const opened = await openSession(this.store, req, cookie);
-    const session = await this.store.update(opened.id, (s) => {
+    const apply = (s: SessionData) => {
       authorize(s, env);
       if (changes.set?.address !== undefined) s.address = changes.set.address;
       if (changes.orPermissions) {
@@ -183,8 +188,23 @@ export class AppContext {
         if (v === undefined) delete s[k];
         else s[k] = v;
       }
-    });
-    return { info: await this.#hosted(req, env, this.#info(env, session, opened.id), session), setCookies: opened.setCookies };
+    };
+    let targetId = opened.id;
+    let setCookies = opened.setCookies;
+    let session: SessionData;
+    if (changes.rotateSession) {
+      const prior = { ...opened.session };
+      await this.store.destroy(opened.id);
+      targetId = newSessionId();
+      session = await this.store.update(targetId, (s) => {
+        Object.assign(s, prior);
+        apply(s);
+      });
+      setCookies = [sessionCookieHeader(req, targetId)];
+    } else {
+      session = await this.store.update(targetId, apply);
+    }
+    return { info: await this.#hosted(req, env, this.#info(env, session, targetId), session), setCookies };
   }
 
   pageEnvironment(): PageEnvironment {

@@ -52,6 +52,7 @@ export async function identityFromCode(cfg: GoogleConfig, code: string, redirect
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' }),
+    signal: AbortSignal.timeout(12_000),
   });
   if (!res.ok) throw new Error(`Google's token endpoint answered ${res.status}`);
   const { id_token: idToken } = await res.json() as { id_token?: string };
@@ -65,7 +66,7 @@ async function signingKey(cfg: GoogleConfig, kid: string): Promise<JsonWebKey> {
   const fresh = keys && keys.url === cfg.jwksUrl && Date.now() - keys.at < 3600_000;
   let key = fresh ? keys!.keys.find((k) => k.kid === kid) : undefined;
   if (!key) {
-    const res = await fetch(cfg.jwksUrl);
+    const res = await fetch(cfg.jwksUrl, { signal: AbortSignal.timeout(12_000) });
     if (!res.ok) throw new Error(`Google's keys answered ${res.status}`);
     keys = { url: cfg.jwksUrl, at: Date.now(), keys: ((await res.json()) as { keys: (JsonWebKey & { kid?: string })[] }).keys };
     key = keys.keys.find((k) => k.kid === kid);

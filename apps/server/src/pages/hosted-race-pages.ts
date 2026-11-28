@@ -26,7 +26,7 @@ import { html, type Html } from '../http/html.ts';
 import { clientIp, rateLimiter, sendRateLimited } from '../http/rate-limit.ts';
 import { basePath, currentRace } from '../http/race-context.ts';
 import type { Router } from '../http/router.ts';
-import { sendHtml, sendJson } from '../http/router.ts';
+import { BodyTooLargeError, sendHtml, sendJson } from '../http/router.ts';
 import { cookieValue } from '../session/node-sessions.ts';
 import { SiteAdmin } from '../accounts/site-admin.ts';
 import { renderShell } from '../ui/shell.ts';
@@ -35,6 +35,7 @@ import type { PageContext } from './pages.ts';
 
 const MESSAGES: Record<string, string> = {
   invited: 'Invite sent. It works once, for 48 hours.',
+  'mail-failed': 'Couldn\'t send the invite email right now. Please check the address or try again in a moment.',
   'bad-email': 'That doesn\'t look like an email address.',
   changed: 'Role changed.',
   removed: 'Role taken away.',
@@ -50,7 +51,7 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 16_384) throw new Error('form too large');
+    if (body.length > 16_384) throw new BodyTooLargeError();
   }
   return new URLSearchParams(body);
 }
@@ -138,7 +139,7 @@ export function registerHostedRacePages(router: Router, app: AppContext): void {
           ${roleSelect('crew')}
           <button class="dn-btn dn-btn-primary" type="submit">Send invite</button>
         </form>
-        <p style="font-size:13px;color:var(--dn-muted)">The invite works once, for 48 hours. Whoever opens it gets the role, signed in with any email, so send it only to them.</p>
+        <p style="font-size:13px;color:var(--dn-muted)">The invite works once, for 48 hours. Send each volunteer their own invite rather than forwarding links.</p>
       </div>` : ''}
       ${invites.length ? html`<div class="dn-card"><h2 style="margin-top:0;font-size:16px">Invites waiting</h2>
         <table class="dn-table" style="width:100%"><thead><tr><th>Email</th><th>Role</th><th>Invited by</th><th>Until</th>${owner ? html`<th></th>` : ''}</tr></thead>
@@ -159,7 +160,11 @@ export function registerHostedRacePages(router: Router, app: AppContext): void {
     const email = (p.form.get('email') ?? '').trim();
     const role = p.form.get('role');
     if (!isEmail(email) || !isRaceRole(role)) return back(res, 'people', 'bad-email');
-    await hostedAccounts().invite(p.access.raceId, currentRace()!.slug, email, role, p.access.account, siteOrigin(req));
+    try {
+      await hostedAccounts().invite(p.access.raceId, currentRace()!.slug, email, role, p.access.account, siteOrigin(req));
+    } catch {
+      return back(res, 'people', 'mail-failed');
+    }
     back(res, 'people', 'invited');
   });
 

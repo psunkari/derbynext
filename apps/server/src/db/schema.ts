@@ -50,6 +50,7 @@ export const NO_RACE = { code: 'no-race', message: 'No race is set up yet: open 
 export async function runStartupMigrations(tdb: TypedDb): Promise<void> {
   try {
     if (!await tableExists(tdb, 'RaceInfo')) return;
+    await tdb.run('DELETE FROM RaceInfo WHERE raceinfoid NOT IN (SELECT MAX(raceinfoid) FROM RaceInfo GROUP BY itemkey)');
     const settings = await Settings.load(tdb);
     if (await currentSchema(tdb)) await addOnDemandTables(tdb);
     if (settings.boolean('drop-slowest')) {

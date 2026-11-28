@@ -309,7 +309,12 @@ export function initCoordinatorPage(showToast: (msg: string) => void): { onState
     });
 
     manualPanel?.classList.add('dn-hidden');
-    void postRaceAction('api/race/results', { lanes: lanesPayload }, 'Manual heat results saved.');
+    void postRaceAction('api/race/results', {
+      roundid: currentState.roundid,
+      heat: currentState.heat,
+      overwrite: true,
+      lanes: lanesPayload,
+    }, 'Manual heat results saved.');
   });
 
   void fetch('api/race/state')

@@ -40,10 +40,11 @@ import { TIMER_CONNECTED, TIMER_RUNNING, TIMER_STAGING, TimerState, hasRemoteSta
 import { localTimerStatus } from '../live/local-timer.ts';
 import { realTimerConnectedRecently, simulatedTimerEnabled, simulatedTimerOptions } from '../live/simulated-timer.ts';
 import { type DatabaseContext, hasPermission, loadSession, openSessionDatabase } from '../http/middleware.ts';
+import { clientIp, rateLimiter, sendRateLimited } from '../http/rate-limit.ts';
 import { BodyTooLargeError, sendJson } from '../http/router.ts';
 import type { Router } from '../http/router.ts';
 import type { ChangeFeed } from '../live/change-feed.ts';
-import { verifyPassword } from '../session/password.ts';
+import { verifyPasswordAsync } from '../session/password.ts';
 import { Permission } from '../session/permissions.ts';
 
 async function readJsonBody(readBody: () => Promise<Buffer>): Promise<Record<string, unknown> | null> {
@@ -176,11 +177,17 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
       sendJson(res, 404, { error: 'unknown-role', message: 'Role not found.' });
       return;
     }
-    if (!verifyPassword(password, role.passwordHash)) {
+    if (!await verifyPasswordAsync(password, role.passwordHash)) {
+      const lim = rateLimiter.allow('api-login-fail', clientIp(req), 25, 15 * 60_000);
+      if (!lim.ok) {
+        sendRateLimited(res, lim.retryAfterSec);
+        return;
+      }
       sendJson(res, 401, { error: 'invalid-credentials', message: 'Incorrect password.' });
       return;
     }
     const { info, setCookies } = await app.updateSession(req, req.headers.cookie, {
+      rotateSession: name !== '',
       write: {
         permissions: role.permissions,
         ...(name === '' ? { setting_up: undefined } : {}),
@@ -534,12 +541,31 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
       const lane = Number(entry.lane);
       if (lane >= 1 && lane <= nlanes) {
         if (entry.time !== undefined && entry.time !== null && String(entry.time).trim() !== '') {
-          results[lane - 1].time = String(entry.time).trim();
+          const rawTime = String(entry.time).trim();
+          const numTime = Number(rawTime);
+          if (!Number.isFinite(numTime) || numTime < 0) {
+            sendJson(res, 400, { error: 'invalid-input', message: `Invalid finish time for lane ${lane}.` });
+            return;
+          }
+          results[lane - 1].time = rawTime;
         }
         if (entry.place !== undefined && entry.place !== null && String(entry.place).trim() !== '') {
-          results[lane - 1].place = String(entry.place).trim();
+          const rawPlace = String(entry.place).trim();
+          const numPlace = Number(rawPlace);
+          if (!Number.isInteger(numPlace) || numPlace < 0) {
+            sendJson(res, 400, { error: 'invalid-input', message: `Invalid finish place for lane ${lane}.` });
+            return;
+          }
+          results[lane - 1].place = rawPlace;
         }
       }
+    }
+    const posted = new Map<string, string>();
+    if (body.roundid !== undefined && body.roundid !== null && String(body.roundid).trim() !== '') {
+      posted.set('roundid', String(body.roundid).trim());
+    }
+    if (body.heat !== undefined && body.heat !== null && String(body.heat).trim() !== '') {
+      posted.set('heat', String(body.heat).trim());
     }
     const logged: Record<string, unknown> = { action: 'result.write' };
     results.forEach((r, i) => {
@@ -548,18 +574,29 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
     results.forEach((r, i) => {
       if (r.place !== undefined) logged[`place${i + 1}`] = r.place;
     });
-    await recordAction(db, logged);
-    if (!await writeHeatResults(db, settings, new Map(), results, () => {})) {
-      sendJson(res, 409, { error: 'write-failed', message: 'Could not write results for current heat.' });
+
+    let refuseCode = 'write-failed';
+    let refuseMsg = 'Could not write results for current heat.';
+    const ok = await db.transaction(async () => {
+      await recordAction(db, logged);
+      const wrote = await writeHeatResults(db, settings, posted, results, (code, msg) => {
+        refuseCode = code;
+        refuseMsg = msg;
+      });
+      if (!wrote) return false;
+      const racing: RacingContext = {
+        db,
+        settings,
+        replay: await Replay.load(db, session.homedir),
+      };
+      const current = await getRunningRound(db, settings);
+      if (getRacingState(settings)) await advanceHeat(racing, current, 'next', false);
+      return true;
+    });
+    if (!ok) {
+      sendJson(res, 409, { error: refuseCode, message: refuseMsg });
       return;
     }
-    const racing: RacingContext = {
-      db,
-      settings,
-      replay: await Replay.load(db, session.homedir),
-    };
-    const current = await getRunningRound(db, settings);
-    if (getRacingState(settings)) await advanceHeat(racing, current, 'next', false);
     changes?.publish('result.write');
     const headers: Record<string, string | string[]> = {};
     if (setCookies.length) headers['set-cookie'] = setCookies;

@@ -42,6 +42,7 @@ function dateYmd(d: Date | string): string {
 export interface RetentionResult {
   warned: string[];
   cleaned: string[];
+  errors: string[];
 }
 
 /**
@@ -63,6 +64,7 @@ export async function runRetentionJob(options: {
   const origin = options.origin.replace(/\/$/, '');
   const warned: string[] = [];
   const cleaned: string[] = [];
+  const errors: string[] = [];
 
   const rows = (await pool.query(
     `SELECT race_id, slug, name, race_date, retention_extended_at, retention_warned_at
@@ -79,59 +81,71 @@ export async function runRetentionJob(options: {
   }[];
 
   for (const row of rows) {
-    const raceId = Number(row.race_id);
-    const raceDate = dateYmd(row.race_date);
-    const extended = row.retention_extended_at !== null;
-    const { cleanupDate, warningDate } = retentionSchedule(raceDate, extended);
+    try {
+      const raceId = Number(row.race_id);
+      const raceDate = dateYmd(row.race_date);
+      const extended = row.retention_extended_at !== null;
+      const { cleanupDate, warningDate } = retentionSchedule(raceDate, extended);
 
-    if (today >= cleanupDate) {
-      await options.store.deletePrefix(`races/${raceId}/`);
-      await pool.query(`DELETE FROM ${DATA_SCHEMA}.media WHERE race_id = $1`, [raceId]);
-      await pool.query(`DELETE FROM ${DATA_SCHEMA}.sessions WHERE key LIKE $1`, [`${row.slug}:%`]);
+      if (today >= cleanupDate) {
+        await options.store.deletePrefix(`races/${raceId}/`);
+        await pool.query(`DELETE FROM ${DATA_SCHEMA}.media WHERE race_id = $1`, [raceId]);
+        await pool.query(`DELETE FROM ${DATA_SCHEMA}.sessions WHERE key LIKE $1`, [`${row.slug}:%`]);
 
-      const db = await raceDb(hostedRaceKey(row.slug));
-      if (await db.tableExists('RegistrationInfo')) {
-        await db.run("UPDATE RegistrationInfo SET imagefile = '', carphoto = ''");
+        const db = await raceDb(hostedRaceKey(row.slug));
+        if (await db.tableExists('RegistrationInfo')) {
+          await db.run("UPDATE RegistrationInfo SET imagefile = '', carphoto = ''");
+        }
+        if (await db.tableExists('DerbyNextFamilyRacers')) {
+          await db.run('DELETE FROM DerbyNextFamilyRacers');
+        }
+
+        await pool.query(`UPDATE ${DATA_SCHEMA}.races SET retention_cleaned_at = now() WHERE race_id = $1`, [raceId]);
+        forgetRace(row.slug);
+        cleaned.push(row.slug);
+      } else if (today >= warningDate && row.retention_warned_at === null) {
+        const owners = (await pool.query(
+          `SELECT a.email FROM ${DATA_SCHEMA}.race_roles r
+           JOIN ${DATA_SCHEMA}.accounts a USING (account_id)
+           WHERE r.race_id = $1 AND r.role = 'owner'
+           ORDER BY a.email`,
+          [raceId],
+        )).rows as { email: string }[];
+
+        const raceName = row.name || row.slug;
+        const backupsUrl = `${origin}/${row.slug}/setup`;
+        const subject = `DerbyNext: ${raceName} personal data will be deleted on ${cleanupDate}`;
+        const text = [
+          `Hello,`,
+          ``,
+          `This is a reminder that personal data (racer and car photos, replay videos, family sign-ups, and codes) for "${raceName}" is scheduled to be deleted on ${cleanupDate}.`,
+          `Race results, standings, and awards will remain available.`,
+          ``,
+          `Before ${cleanupDate}, you can:`,
+          `- Download a full backup of the race (.zip with database and photos) from Backups: ${backupsUrl}`,
+          ...(!extended ? [`- Extend the retention date once by 30 days on the Backups page: ${backupsUrl}`] : []),
+          ``,
+          `— DerbyNext`,
+        ].join('\n');
+
+        let sentAny = owners.length === 0;
+        for (const owner of owners) {
+          try {
+            await options.mailer.send(owner.email, subject, text);
+            sentAny = true;
+          } catch (mailErr) {
+            errors.push(`${row.slug} (${owner.email}): ${(mailErr as Error).message}`);
+          }
+        }
+        if (sentAny) {
+          await pool.query(`UPDATE ${DATA_SCHEMA}.races SET retention_warned_at = now() WHERE race_id = $1`, [raceId]);
+          warned.push(row.slug);
+        }
       }
-      if (await db.tableExists('DerbyNextFamilyRacers')) {
-        await db.run('DELETE FROM DerbyNextFamilyRacers');
-      }
-
-      await pool.query(`UPDATE ${DATA_SCHEMA}.races SET retention_cleaned_at = now() WHERE race_id = $1`, [raceId]);
-      forgetRace(row.slug);
-      cleaned.push(row.slug);
-    } else if (today >= warningDate && row.retention_warned_at === null) {
-      const owners = (await pool.query(
-        `SELECT a.email FROM ${DATA_SCHEMA}.race_roles r
-         JOIN ${DATA_SCHEMA}.accounts a USING (account_id)
-         WHERE r.race_id = $1 AND r.role = 'owner'
-         ORDER BY a.email`,
-        [raceId],
-      )).rows as { email: string }[];
-
-      const raceName = row.name || row.slug;
-      const backupsUrl = `${origin}/${row.slug}/setup`;
-      const subject = `DerbyNext: ${raceName} personal data will be deleted on ${cleanupDate}`;
-      const text = [
-        `Hello,`,
-        ``,
-        `This is a reminder that personal data (racer and car photos, replay videos, family sign-ups, and codes) for "${raceName}" is scheduled to be deleted on ${cleanupDate}.`,
-        `Race results, standings, and awards will remain available.`,
-        ``,
-        `Before ${cleanupDate}, you can:`,
-        `- Download a full backup of the race (.zip with database and photos) from Backups: ${backupsUrl}`,
-        ...(!extended ? [`- Extend the retention date once by 30 days on the Backups page: ${backupsUrl}`] : []),
-        ``,
-        `— DerbyNext`,
-      ].join('\n');
-
-      for (const owner of owners) {
-        await options.mailer.send(owner.email, subject, text);
-      }
-      await pool.query(`UPDATE ${DATA_SCHEMA}.races SET retention_warned_at = now() WHERE race_id = $1`, [raceId]);
-      warned.push(row.slug);
+    } catch (err) {
+      errors.push(`${row.slug}: ${(err as Error).message}`);
     }
   }
 
-  return { warned, cleaned };
+  return { warned, cleaned, errors };
 }

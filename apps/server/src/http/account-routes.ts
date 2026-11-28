@@ -21,7 +21,7 @@ import { cookieValue } from '../session/node-sessions.ts';
 import { renderSiteShell } from '../ui/site-shell.ts';
 import { escapeHtml } from './html.ts';
 import { clientIp, rateLimiter, sendRateLimited } from './rate-limit.ts';
-import { sendHtml } from './router.ts';
+import { BodyTooLargeError, sendHtml } from './router.ts';
 
 const GOOGLE_COOKIE = 'derbynext_google';
 
@@ -42,7 +42,7 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 16_384) throw new Error('form too large');
+    if (body.length > 16_384) throw new BodyTooLargeError();
   }
   return new URLSearchParams(body);
 }
@@ -181,7 +181,12 @@ export async function accountRoutes(req: IncomingMessage, res: ServerResponse, a
     }
     const emailLimit = rateLimiter.allow('account-link-email', email.toLowerCase(), 10, 15 * 60_000);
     if (!emailLimit.ok) { sendRateLimited(res, emailLimit.retryAfterSec); return true; }
-    await accounts.sendSignInLink(email, siteOrigin(req), form.get('next') ?? '');
+    try {
+      await accounts.sendSignInLink(email, siteOrigin(req), form.get('next') ?? '');
+    } catch {
+      sendHtml(res, 503, page('Sign in', '<div class="dn-alert err" role="alert">Couldn\'t send the sign-in email right now. Please wait a moment and <a class="dn-link" href="/account">try again</a>.</div>'));
+      return true;
+    }
     sendHtml(res, 200, page('Check your email', `<div class="dn-card"><p style="margin:0">If <strong>${escapeHtml(email)}</strong> can receive email, a sign-in link is on its way. It works once, for 15 minutes.</p></div>`));
     return true;
   }
@@ -291,8 +296,17 @@ export async function accountRoutes(req: IncomingMessage, res: ServerResponse, a
       return true;
     }
     const account = await accounts.sessionAccount(token);
+    const needsSignIn = !account && typeof accounts.hasOtherRaces === 'function' && await accounts.hasOtherRaces(invite.email, invite.raceId);
     const here = `/account/invite?token=${encodeURIComponent(inviteToken)}`;
     const what = `<p style="margin:0 0 16px">${escapeHtml(invite.invitedBy || 'The organizer')} invited you to be <strong>${ROLE_NAME[invite.role]}</strong> at the race <strong>${escapeHtml(invite.slug)}</strong>.</p>`;
+    if (needsSignIn) {
+      sendHtml(res, 200, page('Invite', `<div class="dn-card">
+  ${what}
+  <p class="dn-muted" style="margin:0 0 16px">Sign in as <strong>${escapeHtml(invite.email)}</strong> first to accept this invite on your existing account.</p>
+  <a class="dn-btn dn-btn-primary" href="/account?next=${encodeURIComponent(here)}">Sign in as ${escapeHtml(invite.email)}</a>
+</div>`));
+      return true;
+    }
     sendHtml(res, 200, page('Invite', `<div class="dn-card">
   ${what}
   <form method="post" action="/account/invite">
@@ -310,7 +324,11 @@ export async function accountRoutes(req: IncomingMessage, res: ServerResponse, a
     const inviteToken = (await readForm(req)).get('token') ?? '';
     const invite = await accounts.peekInvite(inviteToken);
     const signedIn = await accounts.sessionAccount(token);
-    // Not signed in: the invite came to this email, so it signs in as that address
+    if (!signedIn && invite && typeof accounts.hasOtherRaces === 'function' && await accounts.hasOtherRaces(invite.email, invite.raceId)) {
+      redirect(res, `/account?next=${encodeURIComponent(`/account/invite?token=${encodeURIComponent(inviteToken)}`)}`);
+      return true;
+    }
+    // Not signed in (and not an existing multi-race account): the invite came to this email, so it signs in as that address
     const account = signedIn ?? (invite ? await accounts.findOrCreate(invite.email) : null);
     const accepted = account ? await accounts.acceptInvite(inviteToken, account) : null;
     if (!account || !accepted) {

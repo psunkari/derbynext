@@ -20,6 +20,8 @@ export interface Session {
   anonymousPermissions: number;
   /** What scanning a barcode does on the check-in page, if chosen. */
   barcodeAction: string | null;
+  /** Whether this session has entered the ballot password for voting. */
+  okToVote?: boolean;
   /** Hosted: the signed-in account and its role at this race (null: none). */
   account?: { email: string; name: string; raceRole: 'owner' | 'coordinator' | 'crew' | null; helping?: boolean };
   /** Hosted: the shared device this browser is paired as. */

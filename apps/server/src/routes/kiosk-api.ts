@@ -223,7 +223,12 @@ export function registerKioskApi(router: Router, app: AppContext): void {
   router.get('/api/kiosk/award', async ({ req, res }) => {
     const ctx = await withDb(req, res);
     if (!ctx) return;
-    sendJson(res, 200, { current: await currentAward(ctx.db, ctx.settings, ctx.session.cwd) ?? null }, ctx.headers);
+    const award = await currentAward(ctx.db, ctx.settings, ctx.session.cwd) ?? null;
+    const seesUnrevealed = (ctx.session.permissions & (Permission.ViewAwards | Permission.Judging | Permission.EditAwards | Permission.PresentAwards)) !== 0;
+    if (award && !award.reveal && !seesUnrevealed) {
+      for (const k of ['recipient', 'carnumber', 'carname', 'subgroup', 'headphoto', 'carphoto']) delete award[k];
+    }
+    sendJson(res, 200, { current: award }, ctx.headers);
   });
 
   // The photo gallery for breaks: cars with photos, and racers' own photos only when the display asks

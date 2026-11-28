@@ -169,12 +169,13 @@ export class GcsStore implements ObjectStore {
       const res = await fetch(this.#key.token_uri ?? 'https://oauth2.googleapis.com/token', {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt }),
+        signal: AbortSignal.timeout(12_000),
       });
       if (!res.ok) throw new Error(`Cloud Storage token: ${res.status} ${await res.text()}`);
       token = await res.json() as typeof token;
     } else {
       const res = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
-        { headers: { 'metadata-flavor': 'Google' } });
+        { headers: { 'metadata-flavor': 'Google' }, signal: AbortSignal.timeout(8_000) });
       if (!res.ok) throw new Error(`Cloud Storage token from the metadata server: ${res.status}`);
       token = await res.json() as typeof token;
     }
@@ -190,19 +191,24 @@ export class GcsStore implements ObjectStore {
   async put(key: string, data: Buffer, contentType: string): Promise<void> {
     if (!validKey(key)) throw new Error(`Bad media key: ${key}`);
     const url = `${this.#endpoint}/upload/storage/v1/b/${encodeURIComponent(this.#bucket)}/o?uploadType=media&name=${encodeURIComponent(key)}`;
-    const res = await fetch(url, { method: 'POST', headers: { ...await this.#auth(), 'content-type': contentType }, body: new Uint8Array(data) });
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { ...await this.#auth(), 'content-type': contentType },
+      body: new Uint8Array(data),
+      signal: AbortSignal.timeout(30_000),
+    });
     if (!res.ok) throw new Error(`Cloud Storage upload of ${key}: ${res.status} ${await res.text()}`);
   }
 
   async get(key: string): Promise<Buffer | null> {
-    const res = await fetch(`${this.#object(key)}?alt=media`, { headers: await this.#auth() });
+    const res = await fetch(`${this.#object(key)}?alt=media`, { headers: await this.#auth(), signal: AbortSignal.timeout(30_000) });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Cloud Storage read of ${key}: ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   }
 
   async delete(key: string): Promise<void> {
-    const res = await fetch(this.#object(key), { method: 'DELETE', headers: await this.#auth() });
+    const res = await fetch(this.#object(key), { method: 'DELETE', headers: await this.#auth(), signal: AbortSignal.timeout(15_000) });
     if (!res.ok && res.status !== 404) throw new Error(`Cloud Storage delete of ${key}: ${res.status}`);
   }
 
@@ -210,7 +216,10 @@ export class GcsStore implements ObjectStore {
     let pageToken = '';
     do {
       const q = new URLSearchParams({ prefix, fields: 'items(name),nextPageToken', ...(pageToken ? { pageToken } : {}) });
-      const res = await fetch(`${this.#endpoint}/storage/v1/b/${encodeURIComponent(this.#bucket)}/o?${q}`, { headers: await this.#auth() });
+      const res = await fetch(`${this.#endpoint}/storage/v1/b/${encodeURIComponent(this.#bucket)}/o?${q}`, {
+        headers: await this.#auth(),
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!res.ok) throw new Error(`Cloud Storage list of ${prefix}: ${res.status}`);
       const page = await res.json() as { items?: { name: string }[]; nextPageToken?: string };
       for (const item of page.items ?? []) await this.delete(item.name);
@@ -223,7 +232,7 @@ export class GcsStore implements ObjectStore {
     if (this.#key) return this.#key.client_email;
     if (!this.#email) {
       const res = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email',
-        { headers: { 'metadata-flavor': 'Google' } });
+        { headers: { 'metadata-flavor': 'Google' }, signal: AbortSignal.timeout(8_000) });
       if (!res.ok) throw new Error(`Service account from the metadata server: ${res.status}`);
       this.#email = (await res.text()).trim();
     }
@@ -239,6 +248,7 @@ export class GcsStore implements ObjectStore {
     const res = await fetch(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(this.#email)}:signBlob`, {
       method: 'POST', headers: { ...await this.#auth(), 'content-type': 'application/json' },
       body: JSON.stringify({ payload: Buffer.from(text).toString('base64') }),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) throw new Error(`signBlob: ${res.status} ${await res.text()}`);
     const signed = await res.json() as { signedBlob: string };

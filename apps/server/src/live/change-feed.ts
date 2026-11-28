@@ -17,8 +17,25 @@ export const CHANGES_PATH = '/_derbynext/changes';
 const KEEPALIVE_MS = 25_000;
 const CHANNEL = 'derbynext_changes';
 
+const MAX_SSE_BUFFER_BYTES = 512 * 1024;
+
 interface ClientEntry { res: ServerResponse; changesOnly: boolean }
-interface Group { race: RaceContext | undefined; clients: Set<ClientEntry> }
+interface Group {
+  race: RaceContext | undefined;
+  clients: Set<ClientEntry>;
+  pushing?: boolean;
+  dirty?: boolean;
+}
+
+function safeSseWrite(res: ServerResponse, chunk: string): void {
+  if (res.destroyed || res.writableEnded) return;
+  if (res.writableLength > MAX_SSE_BUFFER_BYTES) return;
+  try {
+    res.write(chunk);
+  } catch {
+    // Socket closed mid-write; 'close'/'error' listener cleans up
+  }
+}
 
 export class ChangeFeed {
   /** The browsers listening, by race ('' locally). */
@@ -110,17 +127,17 @@ export class ChangeFeed {
       'x-derbynext-route': 'node',
       'x-accel-buffering': 'no',
     });
-    res.write('retry: 2000\n\n');
+    safeSseWrite(res, 'retry: 2000\n\n');
     const group = this.#group(true)!;
     const entry: ClientEntry = { res, changesOnly };
     group.clients.add(entry);
     this.#keepalive ??= setInterval(() => {
-      for (const g of this.#groups.values()) for (const c of g.clients) c.res.write(': keepalive\n\n');
+      for (const g of this.#groups.values()) for (const c of g.clients) safeSseWrite(c.res, ': keepalive\n\n');
     }, KEEPALIVE_MS);
 
     // fire-and-forget: full state snapshot only for authorized non-changesOnly clients
     if (!changesOnly) {
-      void this.#pushState(group, (text) => res.write(text));
+      void this.#pushState(group, (text) => safeSseWrite(res, text));
     }
 
     const drop = () => {
@@ -141,15 +158,34 @@ export class ChangeFeed {
     const changeEvent = `id: ${id}\nevent: change\ndata: ${JSON.stringify({ action })}\n\n`;
     let wantsState = false;
     for (const c of group.clients) {
-      c.res.write(changeEvent);
+      safeSseWrite(c.res, changeEvent);
       if (!c.changesOnly) wantsState = true;
     }
     if (wantsState) {
-      // fire-and-forget: fresh state follows the change (only for full-state subscribers)
-      void this.#pushState(group, (text) => {
-        for (const c of group.clients) if (!c.changesOnly) c.res.write(text);
-      });
+      this.#scheduleGroupStatePush(group);
     }
+  }
+
+  /** Single-flight coalesced state broadcast per group: guarantees chronological order and bounds DB load. */
+  #scheduleGroupStatePush(group: Group): void {
+    if (group.pushing) {
+      group.dirty = true;
+      return;
+    }
+    group.pushing = true;
+    void (async () => {
+      try {
+        do {
+          group.dirty = false;
+          if (this.#closed || group.clients.size === 0) break;
+          await this.#pushState(group, (text) => {
+            for (const c of group.clients) if (!c.changesOnly) safeSseWrite(c.res, text);
+          });
+        } while (group.dirty && !this.#closed && group.clients.size > 0);
+      } finally {
+        group.pushing = false;
+      }
+    })();
   }
 
   /** Tells every browser that an action happened, and pushes fresh state if available. */

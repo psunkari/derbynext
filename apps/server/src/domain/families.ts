@@ -93,14 +93,16 @@ async function check(db: TypedDb, input: FamilyRacerInput): Promise<number> {
 }
 
 export async function addFamilyRacer(db: TypedDb, family: string, input: FamilyRacerInput): Promise<number> {
-  const partitionid = await check(db, input);
-  await ensureTable(db);
-  const racerid = await insertNewRacer(db, {
-    firstname: input.firstname, lastname: input.lastname, carname: input.carname, partitionid,
-  }, () => {});
-  await db.run(`INSERT INTO ${TABLE} (racerid, family, added) VALUES (:racerid, :family, :now)`,
-    { racerid, family, now: sqlDateTime() });
-  return racerid;
+  return await db.transaction(async () => {
+    const partitionid = await check(db, input);
+    await ensureTable(db);
+    const racerid = await insertNewRacer(db, {
+      firstname: input.firstname, lastname: input.lastname, carname: input.carname, partitionid,
+    }, () => {});
+    await db.run(`INSERT INTO ${TABLE} (racerid, family, added) VALUES (:racerid, :family, :now)`,
+      { racerid, family, now: sqlDateTime() });
+    return racerid;
+  });
 }
 
 /** Changes a family's racer, before check-in only (after that the check-in table has it). */

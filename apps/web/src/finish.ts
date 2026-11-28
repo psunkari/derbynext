@@ -25,7 +25,11 @@ export function initFinishPage(): void {
       const res = await fetch('api/race/results', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ lanes: order.map((lane, i) => ({ lane, place: i + 1 })) }),
+        body: JSON.stringify({
+          roundid: state.roundid,
+          heat: state.heat,
+          lanes: order.map((lane, i) => ({ lane, place: i + 1 })),
+        }),
       });
       const reply = await res.json().catch(() => ({})) as LiveRaceState & { message?: string };
       if (!res.ok) throw new Error(reply.message ?? 'The results were not saved.');

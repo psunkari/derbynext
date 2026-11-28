@@ -251,7 +251,7 @@ async function logged(runner: Pool | PoolClient, text: string, values: unknown[]
 interface Held { key: object; client: PoolClient }
 const held = new AsyncLocalStorage<Held>();
 const keys = new Map<string, object>();
-const changesOf = new WeakMap<object, number>();
+const MAX_KEYS = 2000;
 
 const EMPTY = { rows: [], fields: [], rowCount: 0, command: '', oid: 0 } as unknown as QueryResult;
 
@@ -280,7 +280,13 @@ export class PgDb extends TypedDb {
     this.raceId = raceId;
     const name = raceId === null ? schema : `race:${raceId}`;
     let key = keys.get(name);
-    if (!key) keys.set(name, key = {});
+    if (!key) {
+      if (keys.size >= MAX_KEYS) {
+        const oldest = keys.keys().next().value;
+        if (oldest !== undefined) keys.delete(oldest);
+      }
+      keys.set(name, key = {});
+    }
     this.connection = key;
   }
 
@@ -293,15 +299,15 @@ export class PgDb extends TypedDb {
   }
 
   /** Runs one statement, on this race's transaction if one is open here. */
-  async #execute(sql: string, params: SqlParams): Promise<{ result: QueryResult; names: Map<string, string> }> {
+  async #execute(sql: string, params: SqlParams): Promise<{ result: QueryResult; names: Map<string, string>; changes: number }> {
     if (this.raceId !== null) {
       const ddl = this.#sharedDdl(sql);
       if (ddl) {
-        if (ddl.instead === null) return { result: EMPTY, names: new Map() };
+        if (ddl.instead === null) return { result: EMPTY, names: new Map(), changes: 0 };
         // Emptying the race's table isn't a change SQLite's changes() counts (a DROP isn't)
         const table = /DELETE FROM (\w+)/.exec(ddl.instead)![1]!;
         if (await this.tableExists(table)) await this.#raw(ddl.instead, []);
-        return { result: EMPTY, names: new Map() };
+        return { result: EMPTY, names: new Map(), changes: 0 };
       }
     }
     const insert = /^\s*(?:\/\*.*?\*\/\s*)?INSERT\s+INTO\s+`?(\w+)`?/i.exec(sql);
@@ -320,8 +326,8 @@ export class PgDb extends TypedDb {
     const ddl = /^\s*(?:DROP|ALTER|CREATE)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?`?(\w+)/i.exec(sql);
     if (ddl) this.#identity.delete(ddl[1]!.toLowerCase());
     // Like SQLite's changes(): rows changed by the latest INSERT, UPDATE or DELETE
-    if (/^\s*(\/\*.*?\*\/\s*)?(INSERT|UPDATE|DELETE)\b/i.test(sql)) changesOf.set(this.connection, result.rowCount ?? 0);
-    return { result, names };
+    const changes = /^\s*(\/\*.*?\*\/\s*)?(INSERT|UPDATE|DELETE)\b/i.test(sql) ? (result.rowCount ?? 0) : 0;
+    return { result, names, changes };
   }
 
   #inTransaction(): boolean {
@@ -386,9 +392,9 @@ export class PgDb extends TypedDb {
   }
 
   async run(sql: string, params: SqlParams = {}): Promise<{ changes: number }> {
-    await this.#execute(sql, params);
+    const { changes } = await this.#execute(sql, params);
     await this.afterWrite(sql);
-    return { changes: changesOf.get(this.connection) ?? 0 };
+    return { changes };
   }
 
   async exec(sql: string): Promise<void> {

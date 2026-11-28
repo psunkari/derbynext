@@ -76,6 +76,7 @@ export class ResendMailer implements Mailer {
       method: 'POST',
       headers: { authorization: `Bearer ${this.#apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({ from: this.#from, to: [to], subject, text }),
+      signal: AbortSignal.timeout(12_000),
     });
     if (!res.ok) {
       throw new Error(`Email send failed (${res.status}): ${await res.text()}`);
@@ -102,6 +103,9 @@ export class SmtpMailer implements Mailer {
       host: config.host,
       port: config.port,
       secure: config.secure,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       ...(config.user ? { auth: { user: config.user, pass: config.pass ?? '' } } : {}),
     });
   }
@@ -370,5 +374,15 @@ export class Accounts {
     return await this.#q<{ slug: string; role: RaceRole; status: RaceStatus }>(
       `SELECT r.slug, rr.role, r.status FROM ${DATA_SCHEMA}.race_roles rr JOIN ${DATA_SCHEMA}.races r ON r.race_id = rr.race_id
        WHERE rr.account_id = $1 AND r.slug IS NOT NULL ORDER BY r.slug`, [account.id]);
+  }
+
+  /** Whether this email already belongs to an account with a role at another race. */
+  async hasOtherRaces(email: string, excludeRaceId: number): Promise<boolean> {
+    const rows = await this.#q(
+      `SELECT 1 FROM ${DATA_SCHEMA}.accounts a JOIN ${DATA_SCHEMA}.race_roles rr ON rr.account_id = a.account_id
+       WHERE a.email = $1 AND rr.race_id <> $2 LIMIT 1`,
+      [email.trim(), excludeRaceId],
+    );
+    return rows.length > 0;
   }
 }

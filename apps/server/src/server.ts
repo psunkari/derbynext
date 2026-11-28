@@ -14,8 +14,8 @@ import { dirname } from 'node:path';
 import { FolderStore, MEDIA_PATH, mediaStore } from './media/object-store.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AppContext } from './app-context.ts';
-import { openDatabase, summarize } from './db.ts';
-import { Router, sendHtml, sendJson, sendText } from './http/router.ts';
+import { dbFor, summarize } from './db.ts';
+import { BodyTooLargeError, Router, sendHtml, sendJson, sendText } from './http/router.ts';
 import { isPrivatePath, serveStatic } from './http/static-files.ts';
 import type { StaticFiles } from './http/static-files.ts';
 import { Registry } from './calls.ts';
@@ -222,8 +222,8 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
     // Hosted, the installation's own race file isn't any race's database
     if (options.dbPath && !hosted()) {
       try {
-        const db = await openDatabase(options.dbPath);
-        try { database = summarize(db, options.dbPath); } finally { db.close(); }
+        const db = await dbFor(options.dbPath);
+        database = summarize(db, options.dbPath);
       } catch (err) {
         database = { path: options.dbPath, error: (err as Error).message };
       }
@@ -349,6 +349,10 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
       return;
     }
     (hosted() ? hostedDispatch(req, res, dispatch, options.staticFiles, newRaceSettings, raceFolder) : dispatch(req, res)).catch((err) => {
+      if (err instanceof BodyTooLargeError && !res.headersSent) {
+        sendJson(res, 413, { ok: false, error: 'too-large', message: err.message });
+        return;
+      }
       // A call saying no from deep inside (such as the race's racer cap), where the route didn't expect one
       if (err instanceof Refusal && !res.headersSent) {
         sendJson(res, err.status ?? 409, { ok: false, code: err.code, error: err.code, message: err.message });

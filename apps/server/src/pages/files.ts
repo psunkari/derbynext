@@ -10,11 +10,14 @@ import { readdirSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { hosted } from '../db/race-db.ts';
 import { TypedDb } from '../db/typed-db.ts';
+import { familyRacers, isFamilyKey, signupOpen } from '../domain/families.ts';
+import { publicPhones, votingOpen } from '../domain/phones.ts';
 import { Photos } from '../domain/photos.ts';
 import { websiteFiles } from '../http/static-files.ts';
 import { siteOrigin } from '../http/account-routes.ts';
 import { SIGNED_URL_SECONDS } from '../media/object-store.ts';
 import type { RaceFiles } from '../media/race-files.ts';
+import { cookieValue } from '../session/node-sessions.ts';
 import { Permission } from '../session/permissions.ts';
 import type { PageContext } from './pages.ts';
 
@@ -40,6 +43,9 @@ const ONE_DAY = 86400;
 
 const TWO_MINUTES = 120;
 
+const PHOTO_READ_PERMS =
+  Permission.ViewRaceResults | Permission.PresentAwards | Permission.PhotoUpload | Permission.CheckInRacers | Permission.AssignRacerImage;
+
 /** pseudo_mime_content_type(), for the file types these routes hand out. */
 export function contentType(path: string): string {
   const types: Record<string, string> = {
@@ -56,9 +62,11 @@ function absolute(ctx: PageContext, p: string): string {
 }
 
 /** The first file in dir named stem.<anything>, in the order PHP's glob() returns them. */
-function firstWithStem(dir: string, stem: string): string | undefined {
+function firstWithStem(dir: string, stem: string, disallowSvg = false): string | undefined {
   try {
-    return readdirSync(dir).filter((f) => f.startsWith(stem + '.')).sort()[0];
+    return readdirSync(dir)
+      .filter((f) => f.startsWith(stem + '.') && (!disallowSvg || !/\.svgz?$/i.test(f)))
+      .sort()[0];
   } catch {
     return undefined;
   }
@@ -72,6 +80,30 @@ async function served(ctx: PageContext, files: RaceFiles, file: string): Promise
   return 'url' in link ? { redirect: link.url, maxAge: SIGNED_URL_SECONDS - 300 } : { file: link.file, maxAge: ONE_DAY };
 }
 
+async function mayReadHostedCarPhoto(ctx: PageContext, parts: string[]): Promise<boolean> {
+  const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+  if ((perms & PHOTO_READ_PERMS) !== 0) return true;
+  if (!publicPhones(ctx.settings)) return false;
+  const ballotPw = ctx.settings.string('ballot_password', '');
+  if (votingOpen(ctx.settings) && (ballotPw === '' || Boolean(ctx.session.okToVote))) return true;
+  const family = cookieValue(ctx.req.headers.cookie, 'dn_family');
+  if (!isFamilyKey(family)) return false;
+  const racers = await familyRacers(ctx.db, family);
+  if (parts[2] === 'racer') {
+    return racers.some((r) => String(r.racerid) === (parts[3] ?? ''));
+  }
+  if (parts[2] === 'file') {
+    let name: string;
+    try {
+      name = decodeURIComponent((parts[4] ?? '').replace(/\+/g, ' '));
+    } catch {
+      return false;
+    }
+    return racers.some((r) => Boolean(r.carphoto) && basename(r.carphoto!) === name);
+  }
+  return false;
+}
+
 export const photoRoute: FileRoute = {
   script: 'photo',
   async serve(ctx, pathInfo) {
@@ -80,7 +112,11 @@ export const photoRoute: FileRoute = {
     if (parts[2] !== 'file' && parts[2] !== 'racer') return { status: 404, text: 'Malformed URL\n' };
     if (hosted() && parts[1] === 'head') {
       const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
-      if ((perms & (Permission.ViewRaceResults | Permission.PresentAwards | Permission.PhotoUpload)) === 0) {
+      if ((perms & PHOTO_READ_PERMS) === 0) {
+        return { status: 403, text: 'Not authorized.\n' };
+      }
+    } else if (hosted() && parts[1] === 'car') {
+      if (!await mayReadHostedCarPhoto(ctx, parts)) {
         return { status: 403, text: 'Not authorized.\n' };
       }
     }
@@ -124,20 +160,29 @@ export const photoRoute: FileRoute = {
 
 export const imageRoute: FileRoute = {
   script: 'image',
-  serve(ctx, pathInfo) {
+  async serve(ctx, pathInfo) {
     const parts = pathInfo.split('/');
     if (parts.length !== 2 || parts[1] === '' || parts[1].includes('\\') || parts[1].startsWith('.')) {
       return { status: 404, text: '' };
     }
     const stem = parts[1];
-    // The race's own imagery, then the shared folder, then the selected image set.
-    const folders = [
-      ...(typeof ctx.site.homedir === 'string' ? [join(ctx.site.homedir, 'imagery')] : []),
-      absolute(ctx, join(ctx.site.configDirAsGiven, 'imagery')),
-    ];
-    for (const dir of folders) {
-      const f = firstWithStem(dir, stem);
-      if (f) return { file: join(dir, f), maxAge: TWO_MINUTES };
+    const isHosted = hosted();
+    const perms = ctx.session.role === '' ? ctx.session.anonymousPermissions : ctx.session.permissions;
+    const mayReadRaceImagery = !isHosted
+      || (perms & (PHOTO_READ_PERMS | Permission.SetUp)) !== 0
+      || (publicPhones(ctx.settings) && (signupOpen(ctx.settings) || votingOpen(ctx.settings)))
+      || (isFamilyKey(cookieValue(ctx.req.headers.cookie, 'dn_family'))
+          && (await familyRacers(ctx.db, cookieValue(ctx.req.headers.cookie, 'dn_family')!)).length > 0);
+    if (mayReadRaceImagery) {
+      // Hosted races never fall back to the server's shared configDir/imagery across tenants, nor serve custom SVG inline.
+      const folders = [
+        ...(typeof ctx.site.homedir === 'string' ? [join(ctx.site.homedir, 'imagery')] : []),
+        ...(isHosted ? [] : [absolute(ctx, join(ctx.site.configDirAsGiven, 'imagery'))]),
+      ];
+      for (const dir of folders) {
+        const f = firstWithStem(dir, stem, true);
+        if (f) return { file: join(dir, f), maxAge: TWO_MINUTES };
+      }
     }
     const set = ctx.settings.string('images-dir', 'Generic');
     if (set.includes('/') || set.includes('\\') || set.startsWith('.')) return { status: 404, text: "Can't read file." };

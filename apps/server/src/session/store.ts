@@ -18,7 +18,7 @@ export function newSessionId(): string {
 }
 
 export function isSessionId(id: string): boolean {
-  return /^[a-zA-Z0-9,_-]{1,256}$/.test(id);
+  return /^[a-zA-Z0-9,_-]{16,256}$/.test(id);
 }
 
 interface Lock {

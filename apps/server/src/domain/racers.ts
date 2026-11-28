@@ -237,84 +237,86 @@ export async function checkRacerCap(db: TypedDb, adding = 1): Promise<void> {
 }
 
 export async function insertNewRacer(db: TypedDb, values: NewRacerInput, warn: (w: string[]) => void): Promise<number> {
-  await checkRacerCap(db);
-  let classid = values.classid ?? null;
-  let rankid = values.rankid ?? null;
-  let partitionid = values.partitionid ?? null;
+  return await db.transaction(async () => {
+    await checkRacerCap(db);
+    let classid = values.classid ?? null;
+    let rankid = values.rankid ?? null;
+    let partitionid = values.partitionid ?? null;
 
-  if (classid === null && rankid !== null) {
-    classid = await db.value<number>('SELECT classid FROM Ranks WHERE rankid = :rankid', { rankid }) ?? null;
-  }
-  if (partitionid === null && (values.partition === undefined || values.partition === null) && classid !== null) {
-    partitionid = await db.value<number>(
-      'SELECT partitionid FROM Partitions WHERE name = (SELECT class FROM Classes WHERE classid = :classid)',
-      { classid },
-    ) ?? null;
-  }
-  if (partitionid === null) {
-    const partName = values.partition && trimWhitespace(values.partition) !== '' ? values.partition : DEFAULT_PARTITION_NAME;
-    partitionid = await findOrCreatePartition(db, partName);
-  }
+    if (classid === null && rankid !== null) {
+      classid = await db.value<number>('SELECT classid FROM Ranks WHERE rankid = :rankid', { rankid }) ?? null;
+    }
+    if (partitionid === null && (values.partition === undefined || values.partition === null) && classid !== null) {
+      partitionid = await db.value<number>(
+        'SELECT partitionid FROM Partitions WHERE name = (SELECT class FROM Classes WHERE classid = :classid)',
+        { classid },
+      ) ?? null;
+    }
+    if (partitionid === null) {
+      const partName = values.partition && trimWhitespace(values.partition) !== '' ? values.partition : DEFAULT_PARTITION_NAME;
+      partitionid = await findOrCreatePartition(db, partName);
+    }
 
-  let carnumber: string | number | null = values.carnumber ?? null;
-  if (carnumber === null || String(carnumber) === '') {
-    carnumber = await nextCarNumberForPartition(db, partitionid);
-  }
+    let carnumber: string | number | null = values.carnumber ?? null;
+    if (carnumber === null || String(carnumber) === '') {
+      carnumber = await nextCarNumberForPartition(db, partitionid);
+    }
 
-  const carnoCount = await db.value<number>('SELECT COUNT(*) FROM RegistrationInfo WHERE carnumber = :carnumber', {
-    carnumber: carnumber === null ? '' : String(carnumber),
-  }) ?? 0;
-  if (carnoCount > 0) {
-    warn([`Duplicate car number ${carnumber === null ? '' : String(carnumber)}`]);
-  }
+    const carnoCount = await db.value<number>('SELECT COUNT(*) FROM RegistrationInfo WHERE carnumber = :carnumber', {
+      carnumber: carnumber === null ? '' : String(carnumber),
+    }) ?? 0;
+    if (carnoCount > 0) {
+      warn([`Duplicate car number ${carnumber === null ? '' : String(carnumber)}`]);
+    }
 
-  if (classid === null) {
-    const row = await db.one<{ classid: number; rankid: number }>(
-      'SELECT classid, rankid FROM Ranks WHERE rankid = (SELECT rankid FROM Partitions WHERE partitionid = :partitionid)',
-      { partitionid },
-    );
-    classid = row?.classid ?? null;
-    rankid = row?.rankid ?? null;
-  }
+    if (classid === null) {
+      const row = await db.one<{ classid: number; rankid: number }>(
+        'SELECT classid, rankid FROM Ranks WHERE rankid = (SELECT rankid FROM Partitions WHERE partitionid = :partitionid)',
+        { partitionid },
+      );
+      classid = row?.classid ?? null;
+      rankid = row?.rankid ?? null;
+    }
 
-  const firstname = trimWhitespace(values.firstname);
-  const lastname = trimWhitespace(values.lastname);
-  const carnoTrimmed = trimWhitespace(carnumber);
-  const carname = trimWhitespace(values.carname);
-  const note = trimWhitespace(values.note_from);
-  const exclude = values.exclude ? 1 : 0;
+    const firstname = trimWhitespace(values.firstname);
+    const lastname = trimWhitespace(values.lastname);
+    const carnoTrimmed = trimWhitespace(carnumber);
+    const carname = trimWhitespace(values.carname);
+    const note = trimWhitespace(values.note_from);
+    const exclude = values.exclude ? 1 : 0;
 
-  const racerid = Number(await db.value<number>(
-    'INSERT INTO RegistrationInfo (carnumber, lastname, firstname, carname, note, partitionid, rankid, classid, exclude)'
-    + ' VALUES(:carnumber, :lastname, :firstname, :carname, :note, :partitionid, :rankid, :classid, :exclude)'
-    + ' RETURNING racerid',
-    {
-      carnumber: carnoTrimmed,
-      carname,
-      note,
+    const racerid = Number(await db.value<number>(
+      'INSERT INTO RegistrationInfo (carnumber, lastname, firstname, carname, note, partitionid, rankid, classid, exclude)'
+      + ' VALUES(:carnumber, :lastname, :firstname, :carname, :note, :partitionid, :rankid, :classid, :exclude)'
+      + ' RETURNING racerid',
+      {
+        carnumber: carnoTrimmed,
+        carname,
+        note,
+        firstname,
+        lastname,
+        partitionid,
+        rankid,
+        classid,
+        exclude,
+      },
+    ));
+    await fillInMissingRosterEntries(db);
+    await recordAction(db, {
+      action: 'racer.*create',
+      racerid,
       firstname,
       lastname,
+      carnumber: carnoTrimmed,
+      carname,
+      note_from: note,
       partitionid,
-      rankid,
       classid,
+      rankid,
       exclude,
-    },
-  ));
-  await fillInMissingRosterEntries(db);
-  await recordAction(db, {
-    action: 'racer.*create',
-    racerid,
-    firstname,
-    lastname,
-    carnumber: carnoTrimmed,
-    carname,
-    note_from: note,
-    partitionid,
-    classid,
-    rankid,
-    exclude,
+    });
+    return racerid;
   });
-  return racerid;
 }
 
 export async function barcodeToRacerId(

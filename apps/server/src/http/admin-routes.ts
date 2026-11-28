@@ -22,7 +22,7 @@ import { renderSiteShell, type SiteNavGroup } from '../ui/site-shell.ts';
 import { siteOrigin } from './account-routes.ts';
 import { escapeHtml } from './html.ts';
 import type { RaceStatus } from './race-context.ts';
-import { sendHtml } from './router.ts';
+import { BodyTooLargeError, sendHtml } from './router.ts';
 
 const STATUSES: RaceStatus[] = ['pending', 'approved', 'declined', 'closed'];
 const STATUS_NAME: Record<RaceStatus, string> = { pending: 'Waiting', approved: 'Open', declined: 'Declined', closed: 'Closed' };
@@ -72,7 +72,7 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 16_384) throw new Error('form too large');
+    if (body.length > 16_384) throw new BodyTooLargeError();
   }
   return new URLSearchParams(body);
 }

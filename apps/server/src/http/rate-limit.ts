@@ -28,6 +28,11 @@ export class RateLimiter {
     return { ok: true, retryAfterSec: 0 };
   }
 
+  /** Resets all buckets (used in tests). */
+  clear(): void {
+    this.#buckets.clear();
+  }
+
   #prune(now: number): void {
     for (const [k, v] of this.#buckets) {
       if (now >= v.resetAt) this.#buckets.delete(k);

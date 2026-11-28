@@ -40,9 +40,21 @@ export async function dbFor(path: string): Promise<DatabaseSync> {
   const file = fileIdentity(path);
   const cached = cache.get(path);
   if (cached && cached.file === file && file !== 'missing') return cached.db;
+  if (cached) {
+    cache.delete(path);
+    try { cached.db.close(); } catch { /* already closed */ }
+  }
   const db = await openDatabase(path);
   cache.set(path, { db, file: fileIdentity(path) });
   return db;
+}
+
+/** Closes all cached SQLite database handles on process shutdown. */
+export function closeSqliteDbs(): void {
+  for (const { db } of cache.values()) {
+    try { db.close(); } catch { /* ignore */ }
+  }
+  cache.clear();
 }
 
 export function summarize(db: DatabaseSync, path: string): DbSummary {

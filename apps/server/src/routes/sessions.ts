@@ -5,7 +5,8 @@ import { hosted } from '../db/race-db.ts';
 import { rolePasswordsHosted } from '../accounts/race-access.ts';
 import type { AppContext } from '../app-context.ts';
 import { action, field, query, refuse } from '../calls/define.ts';
-import { verifyPassword } from '../session/password.ts';
+import { clientIp, rateLimiter } from '../http/rate-limit.ts';
+import { verifyPasswordAsync } from '../session/password.ts';
 import { Permission } from '../session/permissions.ts';
 
 function formatLocalDateTime(t: number, timeZone: string): string {
@@ -37,13 +38,19 @@ export function sessionCalls(app: AppContext) {
   const roleLogin = action({
     name: 'role.login',
     input: { name: field.textOr(''), password: field.textOr('') },
-    async run({ updateSession, session }, { name, password }) {
+    async run({ updateSession, session, req }, { name, password }) {
       if (name !== '' && hosted() && !rolePasswordsHosted()) refuse('hosted', 'Sign in with your account: role passwords are off here.', {}, 403);
       const role = (await app.environment()).roles.find((r) => r.name === name);
       if (!role) refuse('role', `No such role: ${name}`, {}, 404);
-      if (!verifyPassword(password, role.passwordHash)) refuse('login', 'Incorrect password', {}, 401);
+      if (role.passwordHash !== '' && !await verifyPasswordAsync(password, role.passwordHash)) {
+        const lim = rateLimiter.allow('role-login-fail', clientIp(req), 25, 15 * 60_000);
+        if (!lim.ok) refuse('rate-limit', 'Too many failed login attempts. Please wait a bit and try again.', {}, 429);
+        refuse('login', 'Incorrect password', {}, 401);
+      }
+      if (role.passwordHash === '' && password !== '') refuse('login', 'Incorrect password', {}, 401);
       const hasPassword = password !== '' && password !== '0';
       await updateSession({
+        rotateSession: name !== '',
         write: {
           permissions: role.permissions,
           // Signing out also ends set-up mode

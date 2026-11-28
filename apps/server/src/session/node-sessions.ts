@@ -107,10 +107,21 @@ export interface OpenedNodeSession {
   session: SessionData;
 }
 
+export function isHttpsRequest(req: IncomingMessage): boolean {
+  if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string' && proto.split(',')[0]?.trim().toLowerCase() === 'https') return true;
+  return Boolean(process.env.DERBYNEXT_PUBLIC_URL?.trim().toLowerCase().startsWith('https:'));
+}
+
+export function sessionCookieHeader(req: IncomingMessage, id: string): string {
+  return `${SESSION_COOKIE}=${id}; Path=${basePath()}; HttpOnly; SameSite=Lax${isHttpsRequest(req) ? '; Secure' : ''}`;
+}
+
 /** The browser's session, from its cookie, or a new one. */
 export async function openSession(store: Sessions, req: IncomingMessage, cookieHeader = req.headers.cookie): Promise<OpenedNodeSession> {
   const given = cookieValue(cookieHeader, SESSION_COOKIE);
   if (given && isSessionId(given)) return { id: given, setCookies: [], session: await store.load(given) };
   const id = newSessionId();
-  return { id, setCookies: [`${SESSION_COOKIE}=${id}; Path=${basePath()}; HttpOnly; SameSite=Lax`], session: {} };
+  return { id, setCookies: [sessionCookieHeader(req, id)], session: {} };
 }

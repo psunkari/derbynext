@@ -9,7 +9,7 @@ import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Pool } from 'pg';
-import { dbFor } from '../db.ts';
+import { closeSqliteDbs, dbFor } from '../db.ts';
 import { PgDb } from './pg-db.ts';
 import { APP_ROLE, DATA_SCHEMA, ensureSharedSchema, VIEW_SCHEMA } from './shared-schema.ts';
 import { SQL_SCRIPTS } from './sql-scripts.ts';
@@ -94,11 +94,24 @@ export interface HostedRace { id: number; status: RaceStatus; timeZone: string; 
 export async function raceForSlug(slug: string): Promise<HostedRace | null> {
   const url = postgresUrl();
   if (!url || !hosted()) return null;
+  const now = Date.now();
   const known = slugs.get(slug);
-  if (known && known.until > Date.now()) return known.race;
+  if (known) {
+    if (known.until > now) return known.race;
+    slugs.delete(slug);
+  }
   const row = (await (await admin(url)).query(`SELECT race_id, status, time_zone, max_racers, max_media_mb FROM ${DATA_SCHEMA}.races WHERE slug = $1`, [slug])).rows[0];
   const race = row ? { id: Number(row.race_id), status: row.status as RaceStatus, timeZone: row.time_zone as string, maxRacers: Number(row.max_racers), maxMediaMb: Number(row.max_media_mb) } : null;
-  slugs.set(slug, { race, until: Date.now() + SLUG_CACHE_MS });
+  if (slugs.size >= MAX_SLUG_CACHE) {
+    for (const [k, v] of slugs) {
+      if (v.until <= now) slugs.delete(k);
+    }
+    if (slugs.size >= MAX_SLUG_CACHE) {
+      const oldest = slugs.keys().next().value;
+      if (oldest !== undefined) slugs.delete(oldest);
+    }
+  }
+  slugs.set(slug, { race, until: now + SLUG_CACHE_MS });
   return race;
 }
 
@@ -113,6 +126,7 @@ export function forgetRace(slug: string): void {
   pools.delete(hostedRaceKey(slug));
 }
 
+const MAX_SLUG_CACHE = 5_000;
 /** Addresses looked up lately (every request asks), and whether they are races. */
 const slugs = new Map<string, { race: HostedRace | null; until: number }>();
 
@@ -348,8 +362,9 @@ export async function checkDbHealth(timeoutMs = 2000): Promise<boolean> {
   }
 }
 
-/** Cleanly closes shared Postgres pools on process shutdown. */
+/** Cleanly closes shared Postgres pools and cached SQLite handles on process shutdown. */
 export async function closeRaceDbs(): Promise<void> {
+  closeSqliteDbs();
   const closing: Promise<unknown>[] = [];
   if (adminPool) {
     closing.push(adminPool.end().catch(() => {}));

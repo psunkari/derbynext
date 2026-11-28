@@ -47,13 +47,20 @@ export class Settings implements SettingsSnapshot {
     return this.#values.get(key);
   }
 
-  /** Stores a setting (as text, or NULL when null). */
+  /** Stores a setting (as text, or NULL when null), serialized in a transaction to avoid duplicate RaceInfo rows. */
   async set(key: string, value: string | number | null): Promise<void> {
     const bound = value === null ? null : String(value);
-    const updated = await this.#db.run(SETTINGS_WRITE + 'UPDATE RaceInfo SET itemvalue = :value WHERE itemkey = :key', { key, value: bound });
-    if (updated.changes === 0) {
-      await this.#db.run(SETTINGS_WRITE + 'INSERT INTO RaceInfo(itemkey, itemvalue) VALUES(:key, :value)', { key, value: bound });
-    }
+    await this.#db.transaction(async () => {
+      const updated = await this.#db.run(SETTINGS_WRITE + 'UPDATE RaceInfo SET itemvalue = :value WHERE itemkey = :key', { key, value: bound });
+      if (updated.changes === 0) {
+        await this.#db.run(SETTINGS_WRITE + 'INSERT INTO RaceInfo(itemkey, itemvalue) VALUES(:key, :value)', { key, value: bound });
+      } else if (updated.changes > 1) {
+        await this.#db.run(
+          SETTINGS_WRITE + 'DELETE FROM RaceInfo WHERE itemkey = :key AND raceinfoid < (SELECT MAX(raceinfoid) FROM RaceInfo WHERE itemkey = :key2)',
+          { key, key2: key },
+        );
+      }
+    });
     for (const s of this.#db.snapshots()) s.changed(key, bound ?? '');
   }
 

@@ -33,7 +33,7 @@ import { BodyTooLargeError, sendJson } from '../http/router.ts';
 import type { HttpContext, Router } from '../http/router.ts';
 import type { ChangeFeed } from '../live/change-feed.ts';
 import { purposeToken, validPurposeToken } from '../session/mobile-checkin-token.ts';
-import { cookieValue } from '../session/node-sessions.ts';
+import { cookieValue, isHttpsRequest } from '../session/node-sessions.ts';
 import { Permission } from '../session/permissions.ts';
 import { action, field, refuse } from '../calls/define.ts';
 
@@ -62,16 +62,32 @@ export async function hasValidFamilyCookie(req: HttpContext['req'], db: TypedDb)
 /** Wrong family codes allowed from one address in CODE_WINDOW, so codes can't be guessed. */
 const CODE_TRIES = 10;
 const CODE_WINDOW = 10 * 60 * 1000;
+const MAX_CODE_MISS_ENTRIES = 5_000;
 const codeMisses = new Map<string, number[]>();
 
 function tooManyMisses(address: string, now = Date.now()): boolean {
   const recent = (codeMisses.get(address) ?? []).filter((t) => now - t < CODE_WINDOW);
+  if (recent.length === 0) {
+    codeMisses.delete(address);
+    return false;
+  }
   codeMisses.set(address, recent);
   return recent.length >= CODE_TRIES;
 }
 
-function miss(address: string): void {
-  codeMisses.get(address)?.push(Date.now()) ?? codeMisses.set(address, [Date.now()]);
+function miss(address: string, now = Date.now()): void {
+  if (codeMisses.size >= MAX_CODE_MISS_ENTRIES && !codeMisses.has(address)) {
+    for (const [ip, times] of codeMisses) {
+      if (times.every((t) => now - t >= CODE_WINDOW)) codeMisses.delete(ip);
+    }
+    if (codeMisses.size >= MAX_CODE_MISS_ENTRIES) {
+      const oldest = codeMisses.keys().next().value;
+      if (oldest !== undefined) codeMisses.delete(oldest);
+    }
+  }
+  const list = (codeMisses.get(address) ?? []).filter((t) => now - t < CODE_WINDOW);
+  list.push(now);
+  codeMisses.set(address, list);
 }
 
 interface Opened {
@@ -142,7 +158,7 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
       sendJson(ctx.res, 403, { error: 'closed', message: 'Sign-up is closed; ask at the check-in table.' }, headers);
       return null;
     }
-    cookies.push(`${FAMILY_COOKIE}=${familyKey}; Path=${basePath()}; Max-Age=${365 * 24 * 3600}; HttpOnly; SameSite=Lax`);
+    cookies.push(`${FAMILY_COOKIE}=${familyKey}; Path=${basePath()}; Max-Age=${365 * 24 * 3600}; HttpOnly; SameSite=Lax${isHttpsRequest(ctx.req) ? '; Secure' : ''}`);
     headers['set-cookie'] = cookies;
     return { session, db, settings, cwd: session.cwd, family: familyKey, headers };
   };
@@ -201,11 +217,13 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
       if (racerid > 0) {
         await editFamilyRacer(o.db, o.family, racerid, input);
       } else {
-        if ((await familyRacers(o.db, o.family)).length >= MAX_RACERS_PER_FAMILY) {
-          throw new SignupError(`A family can sign up at most ${MAX_RACERS_PER_FAMILY} racers here; ask the organizers if you need more.`);
-        }
-        await recordAction(o.db, { action: 'signup.racer', firstname: input.firstname, lastname: input.lastname });
-        await addFamilyRacer(o.db, o.family, input);
+        await o.db.transaction(async () => {
+          if ((await familyRacers(o.db, o.family)).length >= MAX_RACERS_PER_FAMILY) {
+            throw new SignupError(`A family can sign up at most ${MAX_RACERS_PER_FAMILY} racers here; ask the organizers if you need more.`);
+          }
+          await recordAction(o.db, { action: 'signup.racer', firstname: input.firstname, lastname: input.lastname });
+          await addFamilyRacer(o.db, o.family, input);
+        });
       }
       changes?.publish('racer.signup');
       sendJson(ctx.res, 200, await reply(o), o.headers);

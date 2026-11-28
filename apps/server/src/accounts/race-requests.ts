@@ -107,7 +107,13 @@ export class RaceRequests {
       + `  Racers:   ${r.expectedRacers ?? '—'}\n  Time zone: ${r.timeZone}\n  Note:     ${r.note || '—'}\n\n`
       + `Review at ${origin}/admin/race/${r.slug} or run: node scripts/races.ts approve ${r.slug}`;
     if (admins.length) {
-      for (const admin of admins) await this.#accounts.mailer.send(admin, `Race request: ${r.slug}`, text);
+      for (const admin of admins) {
+        try {
+          await this.#accounts.mailer.send(admin, `Race request: ${r.slug}`, text);
+        } catch (err) {
+          console.error(`Failed to email admin ${admin} for race request ${r.slug}:`, err);
+        }
+      }
     } else {
       console.log(`RACE REQUEST (no DERBYNEXT_ADMIN_EMAILS set)\n${text}`);
     }
@@ -138,10 +144,14 @@ export class RaceRequests {
     const owners = (await this.#accounts.members(Number(row.race_id))).filter((m) => m.role === 'owner');
     const what = row.name || slug;
     for (const owner of owners) {
-      await this.#accounts.mailer.send(owner.email, status === 'approved' ? `${what} is approved` : `${what} wasn't approved`,
-        status === 'approved'
-          ? `Your race ${what} at ${origin}/${slug}/ is approved: family sign-up and the race's public pages are open now.${note ? `\n\n${note}` : ''}`
-          : `Your race ${what} at ${origin}/${slug}/ wasn't approved.${note ? `\n\n${note}` : ''}\n\nOnly you and your team can see it.`);
+      try {
+        await this.#accounts.mailer.send(owner.email, status === 'approved' ? `${what} is approved` : `${what} wasn't approved`,
+          status === 'approved'
+            ? `Your race ${what} at ${origin}/${slug}/ is approved: family sign-up and the race's public pages are open now.${note ? `\n\n${note}` : ''}`
+            : `Your race ${what} at ${origin}/${slug}/ wasn't approved.${note ? `\n\n${note}` : ''}\n\nOnly you and your team can see it.`);
+      } catch (err) {
+        console.error(`Failed to email owner ${owner.email} for decision on ${slug}:`, err);
+      }
     }
     return true;
   }

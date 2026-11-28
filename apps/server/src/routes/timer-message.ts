@@ -62,6 +62,23 @@ export async function timerConversation(
   db: TypedDb,
   settings: Settings,
   post: Map<string, string>,
+  opts: {
+    permissions: number;
+    homedir: string | false | null;
+    userAgent: string | null;
+    log?: (line: string) => void;
+  },
+): Promise<TimerReply> {
+  if ((opts.permissions & TIMER_MESSAGE_PERMISSION) === 0) {
+    return { ok: false, code: 'notauthorized', message: 'Not authorized -- please see race coordinator', 'remote-log': false };
+  }
+  return await db.transaction(async () => await timerConversationInTx(db, settings, post, opts));
+}
+
+async function timerConversationInTx(
+  db: TypedDb,
+  settings: Settings,
+  post: Map<string, string>,
   { permissions, homedir, userAgent, log = () => {} }: {
     permissions: number;
     homedir: string | false | null;

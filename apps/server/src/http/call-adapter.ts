@@ -85,7 +85,14 @@ export function callAdapter(app: AppContext, handler: TypedHandler, options: Cal
         updateSession: async (changes) => {
           const id = session.session_id;
           const cookie = id ? `${SESSION_COOKIE}=${id}` : req.headers.cookie;
-          return (await app.updateSession(req, cookie, changes)).info;
+          const updated = await app.updateSession(req, cookie, changes);
+          session.session_id = updated.info.session_id;
+          for (const c of updated.setCookies) {
+            const idx = setCookies.findIndex((x) => x.startsWith(`${SESSION_COOKIE}=`));
+            if (idx >= 0) setCookies[idx] = c;
+            else setCookies.push(c);
+          }
+          return updated.info;
         },
     });
     return { ...replyFor(result), setCookies };

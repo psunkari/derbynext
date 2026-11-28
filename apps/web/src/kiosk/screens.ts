@@ -52,12 +52,16 @@ export const awardDisplay: Display = (root, params, env) => {
       stopConfetti();
       return;
     }
-    if (a.key !== shownKey) {
+    const keyChanged = a.key !== shownKey;
+    if (keyChanged) {
       shownKey = a.key;
       revealed = false;
       stopConfetti();
       root.classList.remove('dk-revealed');
       name.textContent = a.awardname;
+      reveal.replaceChildren();
+    }
+    if (a.reveal && (!revealed || keyChanged)) {
       const photos = el('div', 'dk-award-photos');
       for (const src of [a.headphoto, a.carphoto]) {
         if (!src) continue;
@@ -66,14 +70,12 @@ export const awardDisplay: Display = (root, params, env) => {
         img.alt = '';
         photos.appendChild(img);
       }
-      const who = el('div', 'dk-award-recipient', a.recipient);
-      const car = el('div', 'dk-award-car', [a.carnumber !== null ? `Car ${a.carnumber}` : '', a.carname ?? '', a.subgroup ?? '']
+      const who = el('div', 'dk-award-recipient', a.recipient ?? '');
+      const car = el('div', 'dk-award-car', [a.carnumber !== null && a.carnumber !== undefined ? `Car ${a.carnumber}` : '', a.carname ?? '', a.subgroup ?? '']
         .filter(Boolean).join(' · '));
       reveal.replaceChildren(photos, who, car);
-    }
-    if (a.reveal && !revealed) {
       root.classList.add('dk-revealed');
-      if (confetti) {
+      if (confetti && !revealed) {
         await sleep(500);
         video.classList.add('dk-playing');
         void video.play().catch(() => {});
@@ -81,6 +83,7 @@ export const awardDisplay: Display = (root, params, env) => {
         confettiTimer = window.setTimeout(stopConfetti, 20500);
       }
     } else if (!a.reveal) {
+      reveal.replaceChildren();
       root.classList.remove('dk-revealed');
       stopConfetti();
     }

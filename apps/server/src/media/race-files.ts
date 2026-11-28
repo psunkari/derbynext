@@ -177,17 +177,42 @@ export class HostedFiles implements RaceFiles {
   async write(path: string, data: Buffer, contentType = 'application/octet-stream'): Promise<void> {
     const rel = this.#rel(path);
     if (rel === null || rel === '') throw new Error(`Not in the race's folder: ${path}`);
-    const used = this.#used() - (this.#index.get(rel)?.size ?? 0);
-    if (used + data.length > this.#capBytes) {
+    const estUsed = this.#used() - (this.#index.get(rel)?.size ?? 0);
+    if (estUsed + data.length > this.#capBytes) {
       refuse('media-cap', `This race's photos and videos are at their limit (${Math.round(this.#capBytes / 1048576)} MB). `
-        + 'Delete some, or ask the site\'s organizer for more room.', { usedBytes: used, capBytes: this.#capBytes }, 409);
+        + 'Delete some, or ask the site\'s organizer for more room.', { usedBytes: estUsed, capBytes: this.#capBytes }, 409);
     }
     await this.#store.put(this.#key(rel), data, contentType);
-    const row = (await (await this.#pool()).query(
-      `INSERT INTO ${DATA_SCHEMA}.media (race_id, path, size) VALUES ($1, $2, $3)
-       ON CONFLICT (race_id, path) DO UPDATE SET size = EXCLUDED.size, written = now() RETURNING written`,
-      [this.#raceId, rel, data.length])).rows[0] as { written: Date };
-    this.#index.set(rel, { size: data.length, mtimeMs: row.written.getTime() });
+    const pool = await this.#pool();
+    const client = await pool.connect();
+    let written: Date;
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT 1 FROM ${DATA_SCHEMA}.races WHERE race_id = $1 FOR UPDATE`, [this.#raceId]);
+      const dbUsed = Number((await client.query<{ bytes: string }>(
+        `SELECT COALESCE(SUM(size), 0) AS bytes FROM ${DATA_SCHEMA}.media WHERE race_id = $1 AND path <> $2`,
+        [this.#raceId, rel],
+      )).rows[0]?.bytes ?? 0);
+      if (dbUsed + data.length > this.#capBytes) {
+        await client.query('ROLLBACK');
+        await this.#store.delete(this.#key(rel)).catch(() => {});
+        refuse('media-cap', `This race's photos and videos are at their limit (${Math.round(this.#capBytes / 1048576)} MB). `
+          + 'Delete some, or ask the site\'s organizer for more room.', { usedBytes: dbUsed, capBytes: this.#capBytes }, 409);
+      }
+      const row = (await client.query<{ written: Date }>(
+        `INSERT INTO ${DATA_SCHEMA}.media (race_id, path, size) VALUES ($1, $2, $3)
+         ON CONFLICT (race_id, path) DO UPDATE SET size = EXCLUDED.size, written = now() RETURNING written`,
+        [this.#raceId, rel, data.length],
+      )).rows[0]!;
+      await client.query('COMMIT');
+      written = row.written;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    this.#index.set(rel, { size: data.length, mtimeMs: written.getTime() });
   }
 
   async remove(path: string): Promise<void> {
