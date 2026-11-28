@@ -13,8 +13,9 @@ import { SqliteDb, type TypedDb } from '../db/typed-db.ts';
 import { createZip, readZip, type ZipEntry } from '../media/zip.ts';
 import type { RaceFiles } from '../media/race-files.ts';
 import { FAMILIES_TABLE_SQL } from './families.ts';
-import { contentType } from './photo-library.ts';
+import { contentType, isSvgUpload } from './photo-library.ts';
 import { RACE_EVENTS_TABLE_SQL } from './race-events.ts';
+import { SCHEMA } from '../routes/snapshot.ts';
 
 const FOLDER_KEYS: [string, string][] = [
   ['photo-directory', 'racers'],
@@ -22,6 +23,15 @@ const FOLDER_KEYS: [string, string][] = [
   ['video-directory', 'videos'],
   ['logs-directory', 'logs'],
 ];
+
+const STRIPPED_RACE_INFO_KEYS = new Set(['timer-log', '_ws_trigger_port', '_websocket_url']);
+
+const ALLOWED_COLUMNS = new Map<string, Set<string>>([
+  ...SCHEMA.map(([t, cols]): [string, Set<string>] => [t, new Set(cols)]),
+  ['ActionHistory', new Set(['historyid', 'received', 'request', 'response'])],
+  ['DerbyNextRaceEvents', new Set(['eventid', 'at', 'who', 'heat', 'text'])],
+  ['DerbyNextFamilyRacers', new Set(['racerid', 'family_id', 'family_name', 'parent_name', 'email', 'phone', 'created_at', 'updated_at'])],
+]);
 
 const KNOWN_TABLES = new Set([
   'RaceInfo', 'Classes', 'Ranks', 'Partitions', 'RegistrationInfo',
@@ -121,10 +131,11 @@ export async function exportRaceZip(
 
 const PHOTO_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
 
-function isSafePhotoEntry(name: string): boolean {
+function isSafePhotoEntry(name: string, data: Buffer): boolean {
   const lower = name.toLowerCase();
   const dot = lower.lastIndexOf('.');
-  return dot >= 0 && PHOTO_EXTS.has(lower.slice(dot));
+  if (dot < 0 || !PHOTO_EXTS.has(lower.slice(dot))) return false;
+  return !isSvgUpload(name, contentType(name), data);
 }
 
 /** Imports a local DerbyNext race (.sqlite or .zip with race.sqlite + photos) into the current race. */
@@ -151,7 +162,7 @@ export async function importRaceArchive(
     if (!dbEntry) refuse('no-database', 'That ZIP file does not contain a race database (.sqlite).');
     sqliteBytes = dbEntry.data;
     for (const e of entries) {
-      if (e === dbEntry || !isSafePhotoEntry(e.name)) continue;
+      if (e === dbEntry || !isSafePhotoEntry(e.name, e.data)) continue;
       if (e.name.startsWith('racers/')) photoEntries.push({ repo: 'racers', relPath: e.name.slice('racers/'.length), data: e.data });
       else if (e.name.startsWith('cars/')) photoEntries.push({ repo: 'cars', relPath: e.name.slice('cars/'.length), data: e.data });
     }
@@ -197,17 +208,26 @@ export async function importRaceArchive(
           if (await db.tableExists(t)) await db.run(`DELETE FROM ${t}`);
         }
         for (const stmt of SQL_SCRIPTS.schema ?? []) {
-          if (/^\s*CREATE\s+TABLE\b/i.test(stmt)) await db.exec(stmt);
+          if (/^\s*CREATE\s+TABLE\b/i.test(stmt)) {
+            await db.exec(stmt.replace(/^\s*CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\b)/i, 'CREATE TABLE IF NOT EXISTS '));
+          }
         }
         if (srcTables.has('DerbyNextRaceEvents')) await db.exec(RACE_EVENTS_TABLE_SQL);
         if (srcTables.has('DerbyNextFamilyRacers')) await db.exec(FAMILIES_TABLE_SQL);
 
         for (const name of KNOWN_TABLES) {
           if (!srcTables.has(name)) continue;
+          const allowedCols = ALLOWED_COLUMNS.get(name);
+          if (!allowedCols) continue;
           const rows = src.prepare(`SELECT * FROM "${name}"`).all() as Record<string, unknown>[];
           if (rows.length === 0) continue;
-          const cols = Object.keys(rows[0]!);
+          const rawCols = Object.keys(rows[0]!);
+          if (!rawCols.every((c) => allowedCols.has(c))) {
+            refuse('bad-database', `Unsupported column in imported table ${name}.`);
+          }
+          const cols = rawCols;
           for (const row of rows) {
+            if (name === 'RaceInfo' && STRIPPED_RACE_INFO_KEYS.has(String(row['itemkey'] ?? ''))) continue;
             const params: Record<string, string | number | null> = {};
             for (const c of cols) {
               let v = row[c] as string | number | null;

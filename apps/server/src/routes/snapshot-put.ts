@@ -2,7 +2,7 @@
 // JSON, or DerbyNet's XML-wrapped JSON) into this database, and says what it
 // did, table by table.
 
-import { contentType } from '../domain/photo-library.ts';
+import { contentType, isSvgUpload } from '../domain/photo-library.ts';
 import { currentRace } from '../http/race-context.ts';
 import { basename, resolve, sep } from 'node:path';
 import type { AppContext } from '../app-context.ts';
@@ -22,6 +22,8 @@ import { SCHEMA } from './snapshot.ts';
 
 const RACE_INFO_KEYS_FOR_SNAPSHOT = ['photo-directory', 'car-photo-directory', 'video-directory', 'logs-directory',
   '_websocket_url', '_ws_trigger_port'];
+const STRIPPED_RACE_INFO_KEYS = new Set(['timer-log', '_ws_trigger_port', '_websocket_url']);
+const PHOTO_EXTS = /\.(?:jpe?g|png|gif|webp)$/i;
 
 const COLUMNS = new Map(SCHEMA);
 
@@ -66,7 +68,7 @@ const isId = (v: unknown): boolean => typeof v === 'number' ? Number.isInteger(v
  */
 export function safePhotoName(name: unknown): name is string {
   return typeof name === 'string' && name.trim() === name && name !== '.' && name !== '..'
-    && basename(name) === name && /^[\p{L}\p{N}_ .()-]{1,200}$/u.test(name);
+    && basename(name) === name && /^[\p{L}\p{N}_ .()-]{1,200}$/u.test(name) && PHOTO_EXTS.test(name);
 }
 
 const isHex = (v: unknown): boolean => typeof v === 'string' && /^(?:[0-9a-fA-F]{2})*$/.test(v);
@@ -75,7 +77,11 @@ function safePhoto(photo: unknown): boolean {
   if (photo === undefined || photo === null || photo === '') return true;
   if (typeof photo !== 'object' || Array.isArray(photo)) return false;
   const p = photo as Partial<PhotoEntry>;
-  return safePhotoName(p.basename) && isHex(p.displayed) && (p.original === undefined || isHex(p.original));
+  if (!safePhotoName(p.basename) || !isHex(p.displayed) || (p.original !== undefined && !isHex(p.original))) return false;
+  const ct = contentType(p.basename);
+  if (isSvgUpload(p.basename, ct, Buffer.from(p.displayed!, 'hex'))) return false;
+  if (p.original !== undefined && isSvgUpload(p.basename, ct, Buffer.from(p.original, 'hex'))) return false;
+  return true;
 }
 
 /**
@@ -140,6 +146,7 @@ async function restoreOneTable(db: TypedDb, entry: TableEntry, passes: TableRest
     passes.push(pass);
     let count = 0;
     for (const row of entry.rows) {
+      if (table === 'RaceInfo' && STRIPPED_RACE_INFO_KEYS.has(String(row.itemkey ?? ''))) continue;
       ++count;
       const id = bound(row[idColumn] ?? null);
       const columns = Object.keys(row);
@@ -199,12 +206,14 @@ export async function restoreSnapshot(db: TypedDb, cwd: string, text: string): P
     return { ...result, ok: false, code: 'unsafe', message: 'The snapshot has tables, columns or file names this race does not.' };
   }
   const entries = list as Record<string, unknown>[];
-  // Hosted: a snapshot can't bring in more racers than the race's cap
+  // Hosted: a snapshot can't bring in more racers than the race's cap (sum across any duplicate table entries)
   const cap = currentRace()?.maxRacers;
-  const racers = entries.find((e) => e && (e as { table?: unknown }).table === 'RegistrationInfo') as { rows?: unknown[] } | undefined;
-  if (cap !== undefined && (racers?.rows?.length ?? 0) > cap) {
+  const totalRacers = entries
+    .filter((e) => e && (e as { table?: unknown }).table === 'RegistrationInfo')
+    .reduce((sum, e) => sum + ((e as { rows?: unknown[] }).rows?.length ?? 0), 0);
+  if (cap !== undefined && totalRacers > cap) {
     return { ...result, ok: false, code: 'racer-cap',
-      message: `The snapshot has ${racers!.rows!.length} racers; this race can have up to ${cap}. Ask the site's organizer if you need more.` };
+      message: `The snapshot has ${totalRacers} racers; this race can have up to ${cap}. Ask the site's organizer if you need more.` };
   }
   const saved = new Map<string, string>();
   for (const row of await db.all<{ itemkey: string; itemvalue: string }>('SELECT itemkey, itemvalue FROM RaceInfo ORDER BY raceinfoid')) {
@@ -212,14 +221,6 @@ export async function restoreSnapshot(db: TypedDb, cwd: string, text: string): P
   }
   await runSqlScript(db, 'schema', new ReplySink());
   for (const entry of entries) if (entry && 'table' in entry) await restoreOneTable(db, entry as unknown as TableEntry, result.tables);
-  const settings = await Settings.load(db);
-  for (const [k, v] of saved) await settings.set(k, v);
-  const photos = await Photos.load(db, cwd);
-  for (const entry of entries) {
-    if (!entry || !('racerid' in entry)) continue;
-    if (entry['imagefile']) await restoreOnePhoto(db, entry['racerid'] as Scalar, photos.head(), entry['imagefile'] as PhotoEntry);
-    if (entry['carphoto']) await restoreOnePhoto(db, entry['racerid'] as Scalar, photos.car(), entry['carphoto'] as PhotoEntry);
-  }
   let tryAgain = false;
   for (const entry of [...entries].reverse()) {
     if (!entry || !('table' in entry)) continue;
@@ -233,6 +234,14 @@ export async function restoreSnapshot(db: TypedDb, cwd: string, text: string): P
       tryAgain = true;
     }
   }
+  const settings = await Settings.load(db);
+  for (const [k, v] of saved) await settings.set(k, v);
+  const photos = await Photos.load(db, cwd);
+  for (const entry of entries) {
+    if (!entry || !('racerid' in entry)) continue;
+    if (entry['imagefile']) await restoreOnePhoto(db, entry['racerid'] as Scalar, photos.head(), entry['imagefile'] as PhotoEntry);
+    if (entry['carphoto']) await restoreOnePhoto(db, entry['racerid'] as Scalar, photos.car(), entry['carphoto'] as PhotoEntry);
+  }
   if (tryAgain) return { ...result, ok: false, code: 'too_many_tries', message: 'Still unable to sync after retries' };
   return result;
 }
@@ -241,11 +250,14 @@ export function snapshotPutHandler(app: AppContext): CallHandler {
   return async ({ call, req, body }): Promise<CallReply | null> => {
     const type = req.headers['content-type'] ?? '';
     if (!type.toLowerCase().startsWith('multipart/form-data')) return null;
-    const form = parseMultipart(body, type);
-    if (!form) return null;
     const { info, setCookies } = await app.session(req);
     const dbPath = raceKey(info.connection);
     if (!info.configured || !dbPath) return null;
+    if ((info.permissions & Permission.SetUp) === 0) {
+      return { ok: false, code: 'notauthorized', message: 'Not authorized -- please see race coordinator', setCookies };
+    }
+    const form = parseMultipart(body, type);
+    if (!form) return null;
     const db = await raceDb(dbPath);
     if (!await currentSchema(db)) return null;
 
@@ -257,9 +269,8 @@ export function snapshotPutHandler(app: AppContext): CallHandler {
     } catch {
       json = null;
     }
-    const allowed = (info.permissions & Permission.SetUp) !== 0;
     const list = entriesOf(json);
-    if (allowed && list && list.length > 0 && !safe(list)) {
+    if (list && list.length > 0 && !safe(list)) {
       return { ok: false, code: 'unsupported', message: 'The snapshot has tables, columns or file names this race does not.', setCookies };
     }
 
@@ -269,9 +280,6 @@ export function snapshotPutHandler(app: AppContext): CallHandler {
     for (const [k, v] of form.fields) args[k] = k === 'action' ? call.name : v;
     await recordAction(db, args);
 
-    if (!allowed) {
-      return { ok: false, code: 'notauthorized', message: 'Not authorized -- please see race coordinator', setCookies };
-    }
     const { ok, code, message, ...restore } = await restoreSnapshot(db, info.cwd, text);
     const values = { file: { name: upload?.filename ?? '', size: upload?.data.length ?? 0 }, ...restore };
     return ok

@@ -2,9 +2,11 @@
 //   GET  /preferences   the race's set-up as a preferences file
 //   POST /timer-log     timer software sending its log, when asked to (replies JSON)
 
-import { racePath } from '../http/race-context.ts';
+import { currentRace, racePath } from '../http/race-context.ts';
 import { appendFileSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import type { AppContext } from '../app-context.ts';
+import { hosted } from '../db/race-db.ts';
 import { dumpPreferences } from '../domain/preferences.ts';
 import { setTimerLogFile } from '../domain/timer.ts';
 import { hasPermission, loadSession, openSessionDatabase } from '../http/middleware.ts';
@@ -47,7 +49,16 @@ export function registerFileAddresses(router: Router, app: AppContext): void {
     if (!dbCtx) return false;
     const body = await readBody(MAX_LOG_POST);
     let logFile = dbCtx.settings.string('timer-log', '');
-    if (logFile === '') logFile = await setTimerLogFile(dbCtx.settings);
+    const raceFolder = currentRace()?.folder;
+    const logDir = dbCtx.settings.string('logs-directory', '');
+    const allowedBase = hosted() && raceFolder ? resolve(raceFolder) : (logDir ? resolve(logDir) : null);
+    if (logFile === '' || (allowedBase && !resolve(logFile).startsWith(allowedBase + sep))) {
+      logFile = await setTimerLogFile(dbCtx.settings);
+    }
+    if (allowedBase && !resolve(logFile).startsWith(allowedBase + sep)) {
+      sendJson(res, 403, { ok: false, code: 'log-file', message: 'Timer log path is outside the race folder.' });
+      return;
+    }
     try {
       appendFileSync(logFile, body);
       sendJson(res, 200, { ok: true, bytes: body.length });

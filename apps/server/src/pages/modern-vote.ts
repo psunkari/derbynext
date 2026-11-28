@@ -22,8 +22,9 @@ export interface BallotProps {
 }
 
 export async function ballotProps(ctx: PageContext): Promise<BallotProps> {
-  // No phones at this race: the page says so, and shows no cars
+  // No phones at this race, or voting not open yet: show no cars
   if (!publicPhones(ctx.settings)) return { open: false, phones: false, subgroups: false, awards: [], cars: [] };
+  if (!votingOpen(ctx.settings)) return { open: false, phones: true, subgroups: false, awards: [], cars: [] };
   const db = ctx.db;
   const eligibility = await awardEligibility(db);
   const cars = (await Photos.load(db, ctx.cwd)).car();

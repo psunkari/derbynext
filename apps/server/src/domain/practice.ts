@@ -15,7 +15,7 @@ import { FAKE_NAMES } from './fake-names.ts';
 import { Photos } from './photos.ts';
 import type { PhotoRepository } from './photos.ts';
 import { readPlan } from './plan.ts';
-import { insertNewRacer } from './racers.ts';
+import { checkRacerCap, insertNewRacer } from './racers.ts';
 
 export interface FakeRacerOptions {
   groups: string[];
@@ -41,6 +41,8 @@ export async function makeFakeRacers(db: TypedDb, settings: Settings, cwd: strin
   const random = o.random ?? Math.random;
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
   const swing = o.swing ?? 2;
+  const sizes = o.groups.map(() => Math.max(1, o.perGroup + Math.round((random() * 2 - 1) * swing)));
+  await checkRacerCap(db, sizes.reduce((a, b) => a + b, 0));
   const photos = await Photos.load(db, cwd);
   const usePhotos = o.photos !== false && photos.head().status() === 'ok' && photos.car().status() === 'ok';
   const racerPics = usePhotos ? pictures('racers') : [];
@@ -52,7 +54,7 @@ export async function makeFakeRacers(db: TypedDb, settings: Settings, cwd: strin
   const base = Math.max(100, Math.ceil(firstCar / 100) * 100);
 
   for (const [g, group] of o.groups.entries()) {
-    const size = Math.max(1, o.perGroup + Math.round((random() * 2 - 1) * swing));
+    const size = sizes[g]!;
     for (let r = 0; r < size; ++r) {
       if (names.length === 0) names = [...FAKE_NAMES];
       const index = Math.floor(random() * names.length);

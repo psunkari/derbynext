@@ -3,14 +3,22 @@
 //   ballot.get  the voter's ballot: each open award, its vote limit, their votes
 //   vote.cast   replace the voter's votes for one award
 
-import { votingOpen } from '../domain/phones.ts';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { publicPhones, votingOpen } from '../domain/phones.ts';
 import type { IncomingMessage } from 'node:http';
 import type { AppContext } from '../app-context.ts';
 import { action, field, query, refuse } from '../calls/define.ts';
 import { sqlDateTime, type TypedDb } from '../db/typed-db.ts';
+import { clientIp, rateLimiter } from '../http/rate-limit.ts';
 
 const BALLOTID = 1;
 const BALLOTING_SCHEMA = 6;
+
+function secretEqual(a: string, b: string): boolean {
+  const ha = createHash('sha256').update(a).digest();
+  const hb = createHash('sha256').update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
 
 function remoteAddress(req: IncomingMessage): string {
   const a = req.socket.remoteAddress ?? '';
@@ -42,15 +50,24 @@ export function ballotCalls(app: AppContext) {
     ready: async (db) => Number(await db.value<string>("SELECT itemvalue FROM RaceInfo WHERE itemkey = 'schema' ORDER BY raceinfoid") ?? 1) >= BALLOTING_SCHEMA,
     input: { password: field.textOr(''), ballot_code: field.optText() },
     async run({ db, settings, session, req, updateSession }, input) {
-      if (input.password !== settings.string('ballot_password', '') && !await letIn(session.session_id)) {
+      if (!publicPhones(settings)) {
+        refuse('no-phones', 'Voting on phones is not enabled for this race.', {}, 403);
+      }
+      const expected = settings.string('ballot_password', '');
+      const alreadyLetIn = await letIn(session.session_id);
+      if (!alreadyLetIn && expected !== '') {
+        const lim = rateLimiter.allow('ballot-pw', clientIp(req), 30, 15 * 60_000);
+        if (!lim.ok) refuse('rate-limit', 'Too many password attempts. Please wait a bit and try again.', {}, 429);
+      }
+      if (!alreadyLetIn && !secretEqual(input.password, expected)) {
         refuse('password', 'Wrong password for ballot');
       }
       await updateSession({ write: { 'ok-to-vote': 1 } });
-      const { voterid, ballotid } = await voterFor(db, input.ballot_code ?? session.session_id!, req);
-      if (!voterid) refuse('invalid', 'Invalid ballot code');
       /** Award id → how many votes it takes, and this voter's votes. */
       const ballot: Record<string, { max_votes?: number; votes: number[] }> = {};
       if (votingOpen(settings)) {
+        const { voterid, ballotid } = await voterFor(db, input.ballot_code ?? session.session_id!, req);
+        if (!voterid) refuse('invalid', 'Invalid ballot code');
         for (const row of await db.all<{ awardid: number; depth: number }>(
           'SELECT awardid, depth FROM BallotAwards WHERE ballotid = :ballotid', { ballotid },
         )) {
@@ -70,12 +87,17 @@ export function ballotCalls(app: AppContext) {
     name: 'vote.cast',
     input: { awardid: field.id(), votes: field.json<unknown>() },
     async run({ db, settings, session, req }, input) {
+      if (!publicPhones(settings)) {
+        refuse('no-phones', 'Voting on phones is not enabled for this race.', {}, 403);
+      }
+      const lim = rateLimiter.allow('vote-cast', clientIp(req), 120, 15 * 60_000);
+      if (!lim.ok) refuse('rate-limit', 'Too many requests. Please wait a bit and try again.', {}, 429);
       if (settings.string('ballot_password', '') !== '' && !await letIn(session.session_id)) {
         refuse('password', 'Open the ballot with its password first');
       }
+      if (!votingOpen(settings)) refuse('closed', 'Voting is not open at this time');
       const { voterid } = await voterFor(db, session.session_id!, req);
       if (!voterid) refuse('invalid', 'Invalid ballot code');
-      if (!votingOpen(settings)) refuse('closed', 'Voting is not open at this time');
       const { awardid } = input;
       if (!await db.one('SELECT 1 FROM Awards WHERE awardid = :awardid', { awardid })) refuse('no-award', 'No such award');
       const votes = input.votes ?? [];

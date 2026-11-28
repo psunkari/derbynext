@@ -2,8 +2,10 @@
 // mode, remote start, its log, and what it's doing now. All take race control.
 
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { action, field, query, refuse } from '../calls/define.ts';
+import { hosted } from '../db/race-db.ts';
+import { currentRace } from '../http/race-context.ts';
 import { asId, getRunningRound, jsonCurrentHeat } from '../domain/racing.ts';
 import {
   hasRemoteStart,
@@ -122,7 +124,14 @@ export const timerLog = query({
     const logName = settings.string('timer-log', '');
     let fd: number | null = null;
     if (logName !== '' && logName !== '0') {
-      try { fd = openSync(logName, 'r'); } catch { fd = null; }
+      const logDir = settings.string('logs-directory', '');
+      const raceFolder = currentRace()?.folder;
+      const absLog = resolve(logName);
+      const allowedBase = hosted() && raceFolder ? resolve(raceFolder) : (logDir ? resolve(logDir) : null);
+      const safe = allowedBase ? absLog.startsWith(allowedBase + sep) : !hosted();
+      if (safe) {
+        try { fd = openSync(absLog, 'r'); } catch { fd = null; }
+      }
     }
     if (fd === null) refuse('nolog', `No log file ${logName}`, { 'file-size': 0 });
     try {

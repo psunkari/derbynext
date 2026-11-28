@@ -220,9 +220,14 @@ function setupNodata(app: AppContext): CallHandler {
       return reply(out, setCookies);
     }
 
+    const hostedRace = hosted() ? currentRace() : undefined;
+    if (hostedRace) {
+      out.failure('hosted', 'A hosted race is set up where it was made; it can\'t open or create another race.');
+      return reply(out, setCookies);
+    }
+
     const dataDir = typeof session.default_database_directory === 'string' ? session.default_database_directory : '';
     let connection: string;
-    const hostedRace = hosted() ? currentRace() : undefined;
     let homedir: string | false;
     const subdirs: [string, string][] = [];
     let newDatabase = '';
@@ -242,9 +247,6 @@ function setupNodata(app: AppContext): CallHandler {
       newDatabase = join(directory, DATABASE_FILENAME);
       connection = 'sqlite:' + newDatabase;
       homedir = directory;
-    } else if (ezOld !== '' && hostedRace) {
-      out.failure('hosted', 'A hosted race is set up where it was made; it can\'t open another race.');
-      return reply(out, setCookies);
     } else if (ezOld !== '') {
       const folder = underDataDir(dataDir, ezOld);
       const config = folder ? standardConfig(folder) : null;
@@ -257,24 +259,6 @@ function setupNodata(app: AppContext): CallHandler {
     } else {
       connection = given!;
       homedir = false;
-    }
-
-    if (hostedRace) {
-      // A hosted race: set this race up (its schema if it has none yet, its folders);
-      // the installation's own configuration isn't touched
-      const db = await raceDb(hostedRaceKey(hostedRace.slug));
-      if (Number(await db.value('SELECT COUNT(*) FROM RaceInfo') ?? 0) === 0) {
-        const { ok, executed } = await runSqlScript(db, 'schema', out);
-        out.set('executed', executed);
-        if (!ok) return reply(out, setCookies);
-      }
-      const settings = await Settings.load(db);
-      for (const [setting, dir] of subdirs) await settings.set(setting, dir);
-      out.success();
-      out.set('details', await details(session, connection, db));
-      const updated = await app.updateSession(req, req.headers.cookie, { postSetupLogin: true });
-      if (updated.setCookies.length) setCookies = [...setCookies, ...updated.setCookies];
-      return reply(out, setCookies);
     }
 
     const path = connection.slice('sqlite:'.length);

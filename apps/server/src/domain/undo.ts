@@ -3,6 +3,7 @@
 // be put back. Kept out of the database so the race data stays DerbyNet's.
 
 import type { TypedDb } from '../db/typed-db.ts';
+import { checkRacerCap } from './racers.ts';
 
 const kept = new Map<string, string>();
 
@@ -35,6 +36,7 @@ export async function restoreDeletedRacer(db: TypedDb): Promise<string | null> {
     kept.delete(await raceKey(db));
     return null;
   }
+  await checkRacerCap(db, 1);
   await insert(db, 'RegistrationInfo', racer);
   for (const r of roster) await insert(db, 'Roster', r);
   kept.delete(await raceKey(db));

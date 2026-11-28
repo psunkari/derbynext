@@ -14,7 +14,7 @@
 
 import { basename, isAbsolute, resolve } from 'node:path';
 import { action, field, notAuthorized, refuse } from '../calls/define.ts';
-import { storeEditedPhoto } from '../domain/photo-library.ts';
+import { isSvgUpload, storeEditedPhoto } from '../domain/photo-library.ts';
 import { Photos, RENDER_CROPPED, RENDER_ORIGINAL } from '../domain/photos.ts';
 import { Permission } from '../session/permissions.ts';
 
@@ -39,7 +39,9 @@ export const photoEdit = action({
     const target = repo.lookup(input.render);
     if (!target) refuse('render', `No render ${input.render}.`);
     const image = files.get('image');
-    if (!image || !IMAGE_TYPES.has(image.type)) refuse('image', 'An image (png, jpeg or gif) is needed.');
+    if (!image || !IMAGE_TYPES.has(image.type) || isSvgUpload(image.filename || name, image.type, image.data)) {
+      refuse('image', 'An image (png, jpeg or gif) is needed.');
+    }
 
     const abs = (p: string) => (isAbsolute(p) ? p : resolve(session.cwd, p));
     if (!repo.fileExists(abs(repo.lookup(RENDER_ORIGINAL)!.filePath(name)))) refuse('nosuchfile', `Image ${name} not found.`);

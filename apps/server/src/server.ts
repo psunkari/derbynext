@@ -159,6 +159,31 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
     '<div class="dn-page-head"><h1>Not Found</h1></div><div class="dn-card"><p style="margin:0">There is no race at this address.</p></div>'));
 }
 
+/** Rejects browser cross-site state-changing requests carrying cookies (defense-in-depth CSRF guard). */
+export function isCrossOriginWrite(req: IncomingMessage): boolean {
+  const method = (req.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
+  if (!req.headers.cookie) return false;
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (typeof fetchSite === 'string' && fetchSite.toLowerCase() === 'cross-site') return true;
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin !== '') {
+    if (origin === 'null') return true;
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host.toLowerCase();
+    } catch {
+      return true;
+    }
+    const reqHost = (req.headers.host ?? '').toLowerCase();
+    const pubHost = (() => {
+      try { return process.env.DERBYNEXT_PUBLIC_URL ? new URL(process.env.DERBYNEXT_PUBLIC_URL).host.toLowerCase() : ''; } catch { return ''; }
+    })();
+    if (originHost !== reqHost && (!pubHost || originHost !== pubHost)) return true;
+  }
+  return false;
+}
+
 export function createServer(options: ServerOptions): { server: http.Server; stats: RouteStats } {
   const registry = options.registry ?? new Registry();
   const maxBody = options.maxBodyBytes ?? 64 * 1024 * 1024;
@@ -279,6 +304,10 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
     res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
     res.setHeader('permissions-policy', 'camera=(self), microphone=(), geolocation=()');
     res.setHeader('content-security-policy', csp);
+    if (isCrossOriginWrite(req)) {
+      sendJson(res, 403, { ok: false, error: 'csrf', message: 'Cross-site request blocked.' });
+      return;
+    }
     (hosted() ? hostedDispatch(req, res, dispatch, options.staticFiles, newRaceSettings, raceFolder) : dispatch(req, res)).catch((err) => {
       // A call saying no from deep inside (such as the race's racer cap), where the route didn't expect one
       if (err instanceof Refusal && !res.headersSent) {

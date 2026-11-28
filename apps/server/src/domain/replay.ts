@@ -101,6 +101,7 @@ export class Replay {
   }
 
   async #sendWsTrigger(msg: Record<string, unknown>): Promise<boolean> {
+    if (currentRace()) return false;
     const portSetting = this.#settings.get('_ws_trigger_port');
     if (!portSetting || portSetting === '0') return false;
     const [port, host] = portSetting.split(/:(.*)/s);

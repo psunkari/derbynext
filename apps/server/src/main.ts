@@ -44,6 +44,18 @@ if (hosted()) {
     console.error('Invalid DERBYNEXT_POSTGRES URL (make sure any special characters in the password are URL-encoded).');
     process.exit(1);
   }
+  const pubUrl = process.env.DERBYNEXT_PUBLIC_URL?.trim();
+  if (!pubUrl) {
+    console.warn('Warning: DERBYNEXT_PUBLIC_URL is not set in hosted mode; emailed links will fall back to the request Host header.');
+  } else {
+    try {
+      const parsed = new URL(pubUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('protocol');
+    } catch {
+      console.error('Invalid DERBYNEXT_PUBLIC_URL (expected an http:// or https:// URL).');
+      process.exit(1);
+    }
+  }
 }
 
 const home = join(homedir(), 'DerbyNext');

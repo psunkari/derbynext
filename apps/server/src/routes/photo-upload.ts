@@ -67,7 +67,7 @@ export const photoUpload = action({
     // Until it's cropped, the only version of a new photo is the original.
     let pathRender = repo.lookup(RENDER_ORIGINAL)!;
     const cropped = files.get('cropped');
-    if (cropped && ACCEPTED_TYPES.has(cropped.type)) {
+    if (cropped && ACCEPTED_TYPES.has(cropped.type) && !isSvgUpload(cropped.filename, cropped.type, cropped.data)) {
       const croppedRender = repo.lookup(RENDER_CROPPED)!;
       await repo.files.write(croppedRender.targetFilePath(target), cropped.data, cropped.type);
       pathRender = croppedRender;

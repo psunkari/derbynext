@@ -9,7 +9,7 @@ import { runSqlScript } from '../engine/sql-script.ts';
 import { jsonCompact, jsonDecode } from '../http/wire-json.ts';
 import { Permission } from '../session/permissions.ts';
 
-const SIGNAL_PERM = Permission.ControlRace | Permission.TimerMessage | Permission.PresentAwards;
+const SIGNAL_PERM = Permission.ControlRace | Permission.TimerMessage | Permission.PresentAwards | Permission.ViewRaceResults;
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 

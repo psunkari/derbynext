@@ -41,10 +41,11 @@ export const rateLimiter = new RateLimiter();
 export function clientIp(req: IncomingMessage): string {
   if (hosted() || process.env.DERBYNEXT_TRUST_PROXY === '1') {
     const xff = req.headers['x-forwarded-for'];
-    const raw = Array.isArray(xff) ? xff[0] : xff;
+    const raw = Array.isArray(xff) ? xff[xff.length - 1] : xff;
     if (raw) {
-      const first = raw.split(',')[0]?.trim();
-      if (first) return first;
+      const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+      const last = parts[parts.length - 1];
+      if (last) return last;
     }
   }
   return req.socket.remoteAddress ?? 'unknown';

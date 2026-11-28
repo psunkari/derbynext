@@ -91,8 +91,22 @@ export function createZip(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...locals, centralDir, eocd]);
 }
 
-/** Reads entries from a ZIP archive; rejects path traversal and unsupported compression. */
-export function readZip(buf: Buffer): ZipEntry[] {
+export interface ZipLimits {
+  maxEntryBytes?: number;
+  maxTotalBytes?: number;
+  maxEntries?: number;
+}
+
+const DEFAULT_MAX_ENTRY_BYTES = 128 * 1024 * 1024;
+const DEFAULT_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+const DEFAULT_MAX_ENTRIES = 5000;
+
+/** Reads entries from a ZIP archive; rejects path traversal, oversized archives, and unsupported compression. */
+export function readZip(buf: Buffer, limits: ZipLimits = {}): ZipEntry[] {
+  const maxEntryBytes = limits.maxEntryBytes ?? DEFAULT_MAX_ENTRY_BYTES;
+  const maxTotalBytes = limits.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES;
+  const maxEntries = limits.maxEntries ?? DEFAULT_MAX_ENTRIES;
+
   // Locate End of Central Directory (last 64 KB + 22 bytes)
   const minOff = Math.max(0, buf.length - 65557);
   let eocdOff = -1;
@@ -104,9 +118,11 @@ export function readZip(buf: Buffer): ZipEntry[] {
   const totalEntries = buf.readUInt16LE(eocdOff + 10);
   const centralSize = buf.readUInt32LE(eocdOff + 12);
   const centralOff = buf.readUInt32LE(eocdOff + 16);
+  if (totalEntries > maxEntries) throw new Error(`ZIP archive has too many entries (limit ${maxEntries}).`);
   if (centralOff + centralSize > eocdOff) throw new Error('Corrupt ZIP central directory.');
 
   const entries: ZipEntry[] = [];
+  let totalBytes = 0;
   let pos = centralOff;
   for (let i = 0; i < totalEntries; i++) {
     if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) throw new Error('Corrupt ZIP entry.');
@@ -124,6 +140,9 @@ export function readZip(buf: Buffer): ZipEntry[] {
     if (name.startsWith('/') || name.split('/').some((s) => s === '' || s === '.' || s === '..')) {
       throw new Error(`Unsafe ZIP entry name: ${name}`);
     }
+    if (uncompSize > maxEntryBytes || totalBytes + uncompSize > maxTotalBytes) {
+      throw new Error(`ZIP archive exceeds maximum uncompressed size for ${name}.`);
+    }
     if (localOff + 30 > buf.length || buf.readUInt32LE(localOff) !== 0x04034b50) throw new Error('Corrupt ZIP local header.');
     const lNameLen = buf.readUInt16LE(localOff + 26);
     const lExtraLen = buf.readUInt16LE(localOff + 28);
@@ -131,12 +150,24 @@ export function readZip(buf: Buffer): ZipEntry[] {
     if (dataOff + compSize > buf.length) throw new Error('Truncated ZIP entry.');
     const comp = buf.subarray(dataOff, dataOff + compSize);
 
+    const remaining = Math.min(maxEntryBytes, maxTotalBytes - totalBytes);
     let data: Buffer;
-    if (method === 0) data = Buffer.from(comp);
-    else if (method === 8) data = inflateRawSync(comp);
-    else throw new Error(`Unsupported ZIP compression method ${method} for ${name}`);
+    if (method === 0) {
+      if (comp.length > remaining) throw new Error(`ZIP archive exceeds maximum uncompressed size for ${name}.`);
+      data = Buffer.from(comp);
+    } else if (method === 8) {
+      try {
+        data = inflateRawSync(comp, { maxOutputLength: remaining });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+          throw new Error(`ZIP archive exceeds maximum uncompressed size for ${name}.`);
+        }
+        throw err;
+      }
+    } else throw new Error(`Unsupported ZIP compression method ${method} for ${name}`);
 
     if (data.length !== uncompSize) throw new Error(`Size mismatch for ${name}`);
+    totalBytes += data.length;
     entries.push({ name, data });
   }
   return entries;
