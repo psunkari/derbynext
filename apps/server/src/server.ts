@@ -305,8 +305,40 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
     + `media-src 'self' blob: https://storage.googleapis.com${gcsOrigin}; `
     + "connect-src 'self'; frame-ancestors 'self'; base-uri 'self'";
 
+  const scrubUrl = (raw: string): string => {
+    try {
+      const u = new URL(raw, 'http://derbynext.invalid');
+      for (const k of ['tok', 'token', 'family', 'code', 'password']) {
+        if (u.searchParams.has(k)) u.searchParams.set(k, '[redacted]');
+      }
+      return u.pathname + u.search;
+    } catch {
+      return raw.split('?')[0] ?? '/';
+    }
+  };
+
   const dispatch = (req: IncomingMessage, res: ServerResponse) => router.dispatch(req, res, notFoundHandler);
   const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
+    const startMs = Date.now();
+    const rawUrl = req.url ?? '/';
+    if (hosted() && process.env.DERBYNEXT_ACCESS_LOG !== '0' && !rawUrl.startsWith(HEALTH_PATH) && !/\.(?:css|js|svg|png|ico|woff2?)(?:\?|$)/i.test(rawUrl)) {
+      res.on('finish', () => {
+        const durationMs = Date.now() - startMs;
+        const status = res.statusCode;
+        const severity = status >= 500 ? 'ERROR' : status >= 400 ? 'WARNING' : 'INFO';
+        log(JSON.stringify({
+          severity,
+          message: `${req.method ?? 'GET'} ${scrubUrl(rawUrl)} ${status} (${durationMs}ms)`,
+          httpRequest: {
+            requestMethod: req.method ?? 'GET',
+            requestUrl: scrubUrl(rawUrl),
+            status,
+            latency: `${(durationMs / 1000).toFixed(3)}s`,
+          },
+          durationMs,
+        }));
+      });
+    }
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('x-frame-options', 'SAMEORIGIN');
     res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');

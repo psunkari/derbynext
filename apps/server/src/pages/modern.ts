@@ -23,6 +23,7 @@ import { TypedDb } from '../db/typed-db.ts';
 import { checklist } from '../domain/checklist.ts';
 import { familyCodesOn } from '../domain/families.ts';
 import { publicPhones } from '../domain/phones.ts';
+import { jsonTimerState } from '../domain/timer.ts';
 import { readPlan } from '../domain/plan.ts';
 import type { PageContext } from './pages.ts';
 
@@ -113,6 +114,22 @@ export function registerModernPages(router: Router, app: AppContext): void {
       return;
     }
     const steps = organizer ? await checklist(db, ctx.settings) : [];
+    const readiness = organizer ? await (async () => {
+      const totalRacers = Number(await db.value<number>('SELECT COUNT(*) FROM RegistrationInfo') ?? 0);
+      const checkedIn = Number(await db.value<number>('SELECT COUNT(*) FROM RegistrationInfo WHERE passedinspection <> 0') ?? 0);
+      const heatsTotal = Number(await db.value<number>('SELECT COUNT(*) FROM (SELECT DISTINCT roundid, heat FROM RaceChart) AS h') ?? 0);
+      const heatsRaced = Number(await db.value<number>(
+        'SELECT COUNT(*) FROM (SELECT DISTINCT roundid, heat FROM RaceChart WHERE finishtime IS NOT NULL OR finishplace IS NOT NULL) AS h',
+      ) ?? 0);
+      const timer = await jsonTimerState(db, ctx.settings);
+      const timerSim = ctx.settings.boolean('simulated-timer');
+      const timerLabel = timerSim ? 'Simulated' : timer.connected ? 'Connected' : 'Not connected';
+      const timerTone = timerSim || timer.connected ? 'ok' : 'muted';
+      const nowSec = Math.floor(Date.now() / 1000);
+      const screens = Number(await db.value<number>('SELECT COUNT(*) FROM Kiosks WHERE last_contact >= :since', { since: nowSec - 300 }) ?? 0);
+      const pct = totalRacers > 0 ? Math.round((checkedIn / totalRacers) * 100) : 0;
+      return { totalRacers, checkedIn, pct, heatsTotal, heatsRaced, timerLabel, timerTone, screens };
+    })() : null;
     const tools = html`<div class="dn-grid">
         ${groups.map((g) => html`<div class="dn-card">
           <div class="dn-nav-label" style="padding:0 0 8px;">${g.phase}</div>
@@ -124,10 +141,32 @@ export function registerModernPages(router: Router, app: AppContext): void {
           </div>
         </div>`)}
       </div>`;
-    const body = organizer
+    const body = organizer && readiness
       ? html`
       <div class="dn-page-head"><div><div class="phase">Home</div><h1>${event}</h1>
         <p>Six steps from an empty race to awards. Do them in order; the next one is lit up.</p></div></div>
+      <div class="dn-readiness" aria-label="Race-day readiness">
+        <a class="dn-stat-card" href="checkin">
+          <div class="dn-stat-label">Checked In</div>
+          <div class="dn-stat-value">${readiness.checkedIn} <span class="dn-stat-of">/ ${readiness.totalRacers}</span></div>
+          <div class="dn-stat-bar" aria-hidden="true"><span style="width:${readiness.pct}%"></span></div>
+        </a>
+        <a class="dn-stat-card" href="coordinator">
+          <div class="dn-stat-label">Heats Raced</div>
+          <div class="dn-stat-value">${readiness.heatsTotal > 0 ? html`${readiness.heatsRaced} <span class="dn-stat-of">/ ${readiness.heatsTotal}</span>` : html`<span class="dn-stat-of">Not scheduled</span>`}</div>
+          <div class="dn-stat-sub">${readiness.heatsTotal > 0 ? `${readiness.heatsTotal - readiness.heatsRaced} remaining` : 'Schedule from Race Console'}</div>
+        </a>
+        <a class="dn-stat-card" href="timer-test">
+          <div class="dn-stat-label">Track Timer</div>
+          <div class="dn-stat-value dn-stat-${readiness.timerTone}">${readiness.timerLabel}</div>
+          <div class="dn-stat-sub">${readiness.timerTone === 'ok' ? 'Ready to time heats' : 'Open Browser Timer or Timer Test'}</div>
+        </a>
+        <a class="dn-stat-card" href="kiosk-dashboard">
+          <div class="dn-stat-label">Live Screens</div>
+          <div class="dn-stat-value">${readiness.screens} <span class="dn-stat-of">active</span></div>
+          <div class="dn-stat-sub">${readiness.screens > 0 ? 'Manage displays' : 'Pair a projector or TV'}</div>
+        </a>
+      </div>
       <ol class="dn-checklist">
         ${steps.map((s, i) => html`<li class="dn-step dn-step-${s.state}" data-step="${s.id}">
           <div class="dn-step-mark" aria-hidden="true">${s.state === 'done' ? '✓' : String(i + 1)}</div>
