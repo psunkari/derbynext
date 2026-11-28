@@ -115,7 +115,7 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
         sendJson(ctx.res, 404, { error: 'codes-off', message: 'This race doesn’t use family codes.' }, headers);
         return null;
       }
-      const address = (ctx.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+      const address = clientIp(ctx.req);
       if (tooManyMisses(address)) {
         sendJson(ctx.res, 429, { error: 'too-many', message: 'Too many wrong codes. Wait a few minutes and try again.' }, headers);
         return null;
@@ -354,20 +354,6 @@ export const phonesSet = action({
   },
 });
 
-/** The organizer turns family codes (on check-in cards, and the Welcome screen's QR code after sign-up) on or off. */
-export const signupCodesCall = action({
-  name: 'signup.codes',
-  permission: Permission.SetUp,
-  ready: currentSchema,
-  input: { on: field.bool(false) },
-  async run({ settings, log }, { on }) {
-    if (!publicPhones(settings)) refuse('no-phones', 'This race doesn’t use families’ phones (Plan the Race).');
-    await settings.set('derbynext-family-codes', on ? '1' : '0');
-    log(on ? 'Turned on family codes' : 'Turned off family codes');
-    return { on: familyCodesOn(settings) };
-  },
-});
-
 /** The organizer opens or closes sign-up. */
 export const signupOpenCall = action({
   name: 'signup.open',
@@ -382,4 +368,4 @@ export const signupOpenCall = action({
   },
 });
 
-export const signupCalls = [familyLink, signupShare, signupOpenCall, signupCodesCall, phonesSet] as const;
+export const signupCalls = [familyLink, signupShare, signupOpenCall, phonesSet] as const;

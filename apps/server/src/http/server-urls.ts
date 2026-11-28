@@ -15,13 +15,14 @@ import { currentRace } from './race-context.ts';
  * of this machine's network addresses on the port the browser used.
  */
 export function preferredUrls(req: IncomingMessage, configDir: string, useHttps: boolean): string[] {
+  const configured = process.env.DERBYNEXT_PUBLIC_URL?.trim().replace(/\/+$/, '');
   if (hosted()) {
-    const configured = process.env.DERBYNEXT_PUBLIC_URL?.trim().replace(/\/+$/, '');
     const proto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim() || (useHttps ? 'https' : 'http');
     const origin = configured || (req.headers.host ? `${proto}://${req.headers.host}` : '');
     const race = currentRace();
     return [race ? `${origin}/${race.slug}` : origin];
   }
+  if (configured) return [configured];
   try {
     return [readFileSync(join(configDir, 'config-url'), 'utf8').trim()];
   } catch {

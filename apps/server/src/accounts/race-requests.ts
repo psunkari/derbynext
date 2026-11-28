@@ -5,15 +5,16 @@
 // per account. The race is made at once, pending, with the requester as its
 // Owner: the team can plan it (invites and paired devices work), but nobody
 // else sees it (no family sign-up, family pages or public pages) until the
-// site admin approves it. The site admin hears of each request by email
-// (DERBYNEXT_ADMIN_EMAIL) and answers with scripts/races.ts until step 4's
-// admin pages; the Owners hear the answer by email.
+// site admin approves it. Site admins hear of each request by email
+// (DERBYNEXT_ADMIN_EMAILS) and answer on /admin or scripts/races.ts; the
+// Owners hear the answer by email.
 
 import type { Pool } from 'pg';
 import { createHostedRace, forgetSlug, serverPool } from '../db/race-db.ts';
 import { DATA_SCHEMA } from '../db/shared-schema.ts';
 import { RESERVED_SLUGS, type RaceStatus, SLUG_PATTERN, validTimeZone } from '../http/race-context.ts';
 import type { Account, Accounts } from './accounts.ts';
+import { siteAdminEmails } from './site-admin.ts';
 
 export interface RaceRequest {
   slug: string;
@@ -91,7 +92,7 @@ export class RaceRequests {
     if ((await this.#q(`SELECT 1 FROM ${DATA_SCHEMA}.races WHERE slug = $1`, [r.slug])).length) return { refused: 'slug-taken' };
     try {
       const db = await createHostedRace(r.slug, {
-        settings: [...settings, ['derbynext-event', r.name.trim()]],
+        settings: [...settings, ['derbynext-event', r.name.trim()], ['derbynext-public-phones', '1']],
         request: { name: r.name.trim(), club: r.club.trim(), date: r.date, expectedRacers: r.expectedRacers, note: r.note.trim(), by: account.id, timeZone: r.timeZone },
       });
       await this.#accounts.grantRole(db.raceId!, account, 'owner');
@@ -100,13 +101,16 @@ export class RaceRequests {
       if ((err as { code?: string }).code === '23505') return { refused: 'slug-taken' };
       throw err;
     }
-    const admin = process.env.DERBYNEXT_ADMIN_EMAIL;
+    const admins = siteAdminEmails();
     const text = `${account.name || account.email} (${account.email}) asked for a race:\n\n`
       + `  Address:  ${origin}/${r.slug}/\n  Name:     ${r.name}\n  Club:     ${r.club || '—'}\n  Date:     ${r.date}\n`
       + `  Racers:   ${r.expectedRacers ?? '—'}\n  Time zone: ${r.timeZone}\n  Note:     ${r.note || '—'}\n\n`
-      + `Answer with: node scripts/races.ts approve ${r.slug}   (or: decline ${r.slug} "reason")`;
-    if (admin) await this.#accounts.mailer.send(admin, `Race request: ${r.slug}`, text);
-    else console.log(`RACE REQUEST (no DERBYNEXT_ADMIN_EMAIL set)\n${text}`);
+      + `Review at ${origin}/admin/race/${r.slug} or run: node scripts/races.ts approve ${r.slug}`;
+    if (admins.length) {
+      for (const admin of admins) await this.#accounts.mailer.send(admin, `Race request: ${r.slug}`, text);
+    } else {
+      console.log(`RACE REQUEST (no DERBYNEXT_ADMIN_EMAILS set)\n${text}`);
+    }
     return { slug: r.slug };
   }
 

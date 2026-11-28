@@ -5,6 +5,7 @@ import type { AppContext } from '../app-context.ts';
 import { folderTrouble } from '../domain/photo-library.ts';
 import { Photos } from '../domain/photos.ts';
 import { settingsLocked } from '../domain/setup-details.ts';
+import { currentRace } from '../http/race-context.ts';
 import { websiteFiles } from '../http/static-files.ts';
 import type { Router } from '../http/router.ts';
 import { Permission } from '../session/permissions.ts';
@@ -37,6 +38,7 @@ export function registerSettingsApi(router: Router, app: AppContext): void {
       values,
       imageSets: imageSets(),
       locked: settingsLocked(session.configdir),
+      hosted: Boolean(currentRace()),
       schedulesExist: (await db.value<number>("SELECT COUNT(*) FROM RaceChart WHERE COALESCE(completed, '') = ''") ?? 0) > 0,
       labels: { partition: labels.partition.singular, supergroup: labels.supergroup.singular, group: labels.group.singular },
       folders: {

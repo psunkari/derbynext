@@ -6,13 +6,6 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
   const root = document.getElementById('dn-settings-root');
   if (!root) return;
 
-  const form = document.getElementById('dn-settings-form') as HTMLFormElement | null;
-  const lanesInput = document.getElementById('dn-set-lanes') as HTMLInputElement | null;
-  const trackLengthInput = document.getElementById('dn-set-track-length') as HTMLInputElement | null;
-  const nameStyleSelect = document.getElementById('dn-set-name-style') as HTMLSelectElement | null;
-  const usePointsInput = document.getElementById('dn-set-use-points') as HTMLInputElement | null;
-  const dropSlowestInput = document.getElementById('dn-set-drop-slowest') as HTMLInputElement | null;
-  const masterSchedInput = document.getElementById('dn-set-master-sched') as HTMLInputElement | null;
   const roundsEl = document.getElementById('dn-settings-rounds');
   const lanesNeeded = document.getElementById('dn-settings-lanes-needed');
   const lanesQuick = document.getElementById('dn-settings-lanes-quick') as HTMLInputElement | null;
@@ -21,13 +14,7 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
 
   const populateForm = (data: SettingsResponse): void => {
     laneCount = data.laneCount;
-    if (lanesInput) lanesInput.value = data.laneCount > 0 ? String(data.laneCount) : '';
     if (lanesNeeded) lanesNeeded.hidden = data.laneCount > 0;
-    if (trackLengthInput) trackLengthInput.value = String(data.trackLength);
-    if (nameStyleSelect) nameStyleSelect.value = String(data.nameStyle);
-    if (usePointsInput) usePointsInput.checked = data.usePoints;
-    if (dropSlowestInput) dropSlowestInput.checked = data.dropSlowest;
-    if (masterSchedInput) masterSchedInput.checked = data.useMasterSched;
   };
 
   const handleScheduleAction = async (
@@ -178,36 +165,6 @@ export function initSettingsPage(showToast: (msg: string) => void): void {
       showToast('Network error saving settings.');
     } finally {
       lanesSave.disabled = false;
-    }
-  });
-
-  form?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const payload = {
-      ...(lanesInput?.value ? { laneCount: Number(lanesInput.value) } : {}),
-      trackLength: Number(trackLengthInput?.value ?? 0),
-      nameStyle: Number(nameStyleSelect?.value ?? 0),
-      usePoints: Boolean(usePointsInput?.checked),
-      dropSlowest: Boolean(dropSlowestInput?.checked),
-      useMasterSched: Boolean(masterSchedInput?.checked),
-    };
-
-    try {
-      const res = await fetch('api/settings', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { message?: string };
-        showToast(errData.message ?? 'Failed to save settings.');
-        return;
-      }
-      const updated = (await res.json()) as SettingsResponse;
-      applySettings(updated);
-      showToast('Settings saved');
-    } catch {
-      showToast('Network error saving settings.');
     }
   });
 

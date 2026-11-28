@@ -23,23 +23,18 @@ before(async () => {
     INSERT INTO Partitions (partitionid, name, rankid, sortorder) VALUES (1, 'Lions', 1, 1) ON CONFLICT DO NOTHING`);
   await race.exec(`INSERT INTO RegistrationInfo (racerid, carnumber, lastname, firstname, classid, rankid, partitionid)
     VALUES (1, 101, 'Brontë', 'Zoë', 1, 1, 1), (2, 102, 'O''Neil', 'Seán', 1, 1, 1), (3, 103, 'Nguyễn', 'Văn An', 1, 1, 1)`);
-  // This race uses families' phones, and family codes
-  const phones = await fetch(new URL('api/actions/phones.set', race.baseUrl), {
-    method: 'POST', headers: { cookie: await race.coordinator(), 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ everyone: '1' }),
-  });
-  assert.equal(phones.status, 200);
-  await familyCodes(true);
+  // This race uses families' phones (which automatically enables family codes on check-in cards)
+  assert.equal(await familyCodes(true), true);
 });
 
-/** The organizer's switch on the Families page. */
+/** The organizer's switch on the Families page (unified under phones.set). */
 async function familyCodes(on: boolean): Promise<boolean> {
-  const res = await fetch(new URL('api/actions/signup.codes', race.baseUrl), {
+  const res = await fetch(new URL('api/actions/phones.set', race.baseUrl), {
     method: 'POST', headers: { cookie: await race.coordinator(), 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ on: on ? '1' : '0' }),
+    body: new URLSearchParams({ everyone: on ? '1' : '0' }),
   });
   assert.equal(res.status, 200);
-  return ((await res.json()) as { on: boolean }).on;
+  return ((await res.json()) as { everyone: boolean }).everyone;
 }
 
 after(async () => {
@@ -133,16 +128,16 @@ test('check-in cards carry the family code, and a QR link only when the address 
   }
 });
 
-test('with family codes off: no code on cards, no code entry, no Welcome QR after sign-up', async () => {
+test('with family phones off: no code on cards, no code entry, no Welcome QR after sign-up', async () => {
   await familyCodes(false);
   try {
     const code = await withDb(async (db) => await familyCode(db, 1));
     const refused = await fetch(new URL(`api/signup?code=${code.replace('-', '')}`, race.baseUrl));
     assert.equal(refused.status, 404);
-    assert.equal(((await refused.json()) as { error: string }).error, 'codes-off');
+    assert.equal(((await refused.json()) as { error: string }).error, 'no-phones');
 
     const welcome = await (await fetch(new URL('api/kiosk/welcome', race.baseUrl))).json() as { signup: string | null };
-    assert.equal(welcome.signup, null, 'sign-up is closed and codes are off');
+    assert.equal(welcome.signup, null, 'sign-up is closed and phones are off');
 
     const raw = await race.db();
     try {
@@ -163,14 +158,14 @@ test('with family codes off: no code on cards, no code entry, no Welcome QR afte
   }
 });
 
-test('the organizer turns family codes on and off', async () => {
+test('the organizer turns family phones (and codes) on and off', async () => {
   const welcome = async () => ((await (await fetch(new URL('api/kiosk/welcome', race.baseUrl))).json()) as { signup: string | null }).signup;
   assert.equal(await familyCodes(false), false);
   assert.equal(await welcome(), null);
   assert.equal(await familyCodes(true), true);
   assert.equal(await welcome(), new URL('signup', race.baseUrl).pathname);
-  const anonymous = await fetch(new URL('api/actions/signup.codes', race.baseUrl), {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ on: '0' }),
+  const anonymous = await fetch(new URL('api/actions/phones.set', race.baseUrl), {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ everyone: '0' }),
   });
   assert.notEqual(anonymous.status, 200, 'only the organizer');
   assert.equal(await welcome(), new URL('signup', race.baseUrl).pathname, 'still on');

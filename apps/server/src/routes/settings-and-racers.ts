@@ -3,14 +3,14 @@
 
 import { currentRace } from '../http/race-context.ts';
 import { racerName, heatName } from '../domain/race-events.ts';
-import { existsSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { action, field, query, refuse } from '../calls/define.ts';
 import { hosted } from '../db/race-db.ts';
 import { currentSchema } from '../db/schema.ts';
 import type { SqlValue } from '../db/typed-db.ts';
 import { jsonAllClasses } from '../domain/groups.ts';
 import { toIntOrZero, trimWhitespace } from '../domain/racers.ts';
+import { settingsLocked } from '../domain/setup-details.ts';
 import { Permission } from '../session/permissions.ts';
 
 type SettingType = 'checkbox' | 'int' | 'number' | undefined;
@@ -111,7 +111,7 @@ export const settingsWrite = action({
   ready: currentSchema,
   input: {},
   async run({ db, settings, session, raw, log }) {
-    if (existsSync(join(session.configdir, 'settings.lock'))
+    if (settingsLocked(session.configdir)
         && ['photo-dir', 'car-photo-dir', 'video-dir'].some((k) => raw.has(k))) {
       refuse('locked', 'Directory settings are locked and cannot be changed.');
     }

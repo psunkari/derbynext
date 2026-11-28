@@ -8,6 +8,7 @@ interface AllSettings {
   values: Record<string, string>;
   imageSets: string[] | null;
   locked: boolean;
+  hosted?: boolean;
   schedulesExist: boolean;
   labels: { partition: string; supergroup: string; group: string };
   folders: Record<'photo-dir' | 'car-photo-dir' | 'video-dir', { path: string; trouble: string | null }>;
@@ -136,13 +137,17 @@ export function initAllSettings(): void {
     h('h2.dn-section-title', null, 'Photos & video'),
     data.imageSets && data.imageSets.length > 1
       ? field('Image set (logos and screen art)', choice('images-dir', data.imageSets.map((s): [string, string] => [s, s]), 'images-dir', 'Generic')) : null,
-    toggle('Car photos on Up Next', 'show-car-photos-on-deck', 'show-cars-on-deck'),
-    toggle('Racer photos on Racer Times', 'show-racer-photos-rr'),
-    toggle('Car photos on Racer Times', 'show-car-photos-rr'),
-    folderField('Racer photos folder', 'photo-dir'),
-    folderField('Car photos folder', 'car-photo-dir'),
+    field('Photos on Now Racing', choice('photos-on-now-racing', [
+      ['head', 'Racer photos'],
+      ['car', 'Car photos'],
+      ['0', 'None'],
+    ], 'photos-on-now-racing', 'head')),
     toggle('Save replay videos', 'upload-videos'),
-    folderField('Videos folder', 'video-dir'));
+    data.hosted ? h('p.dn-kiosk-hint', null, 'Photos and replay videos are stored automatically in this race’s private cloud storage.') : [
+      folderField('Racer photos folder', 'photo-dir'),
+      folderField('Car photos folder', 'car-photo-dir'),
+      folderField('Videos folder', 'video-dir'),
+    ]);
 
   const draw = () => {
     clear(root, h('div.dn-coord-grid', null,

@@ -4,6 +4,7 @@
 
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { hosted } from '../db/race-db.ts';
 import { Settings } from '../db/settings.ts';
 import { EXPECTED_SCHEMA_VERSION } from '../db/sql-scripts.ts';
 import type { TypedDb } from '../db/typed-db.ts';
@@ -20,7 +21,7 @@ export interface SetupEnvironment {
 }
 
 export function settingsLocked(configDir: string): boolean {
-  return existsSync(join(configDir, 'settings.lock'));
+  return hosted() || existsSync(join(configDir, 'settings.lock'));
 }
 
 function connectionToHtml(connection: string): string {

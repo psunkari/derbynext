@@ -225,9 +225,9 @@ export async function racerSummary(db: TypedDb, racerid: number): Promise<RacerS
 // where families' phones can reach the server, on the venue's Wi-Fi or at
 // a fixed address, and that depends on the race's network.
 
-/** Whether this race uses family codes (it must use families' phones too). */
+/** Whether this race uses family codes (enabled automatically whenever families' phones are enabled). */
 export function familyCodesOn(settings: Settings): boolean {
-  return publicPhones(settings) && settings.boolean('derbynext-family-codes');
+  return publicPhones(settings);
 }
 
 //

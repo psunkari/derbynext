@@ -29,14 +29,14 @@ export interface PrintSite {
   configDir?: string;
 }
 
-/** The address a club fixed in config-url (or DERBYNEXT_PUBLIC_URL + /<slug> when hosted), or null. */
+/** The fixed public address (DERBYNEXT_PUBLIC_URL, + /<slug> when hosted, or legacy config-url), or null. */
 function fixedUrl(configDir: string | undefined): string | null {
-  if (hosted()) {
-    const base = process.env.DERBYNEXT_PUBLIC_URL?.trim().replace(/\/+$/, '');
-    const race = currentRace();
-    if (base && /^https?:\/\/\S+$/.test(base)) return race ? `${base}/${race.slug}` : base;
+  const base = process.env.DERBYNEXT_PUBLIC_URL?.trim().replace(/\/+$/, '');
+  if (base && /^https?:\/\/\S+$/.test(base)) {
+    const race = hosted() ? currentRace() : undefined;
+    return race ? `${base}/${race.slug}` : base;
   }
-  if (!configDir) return null;
+  if (hosted() || !configDir) return null;
   try {
     const url = readFileSync(join(configDir, 'config-url'), 'utf8').trim().replace(/\/+$/, '');
     return /^https?:\/\/\S+$/.test(url) ? url : null;

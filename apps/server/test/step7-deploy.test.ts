@@ -240,19 +240,20 @@ test('tokens, family keys, and sessions are isolated per race', async () => {
 
 const skipHosted = hosted() && postgresUrl() ? false : 'needs DERBYNEXT_HOSTED=1 and DERBYNEXT_POSTGRES';
 
-test('DERBYNEXT_REQUIRE_IAP=1 blocks /admin without IAP headers', { skip: skipHosted }, async () => {
-  const race = await startRaceServer('derbynext-iap-');
-  const prev = process.env.DERBYNEXT_REQUIRE_IAP;
+test('DERBYNEXT_PUBLIC_URL works in local mode without needing a config-url file', async () => {
+  const { preferredUrls } = await import('../src/http/server-urls.ts');
+  const prevHosted = process.env.DERBYNEXT_HOSTED;
+  const prevUrl = process.env.DERBYNEXT_PUBLIC_URL;
   try {
-    process.env.DERBYNEXT_REQUIRE_IAP = '1';
-    const origin = new URL(race.baseUrl).origin;
-    const res = await fetch(new URL('/admin', origin), { redirect: 'manual' });
-    assert.equal(res.status, 403);
-    assert.match(await res.text(), /Cloud IAP/);
+    delete process.env.DERBYNEXT_HOSTED;
+    process.env.DERBYNEXT_PUBLIC_URL = 'https://derby.pack153.org/';
+    const req = { headers: { host: 'localhost:8000' }, url: '/' } as unknown as import('node:http').IncomingMessage;
+    assert.deepEqual(preferredUrls(req, '/nonexistent-config-dir', false), ['https://derby.pack153.org']);
   } finally {
-    if (prev === undefined) delete process.env.DERBYNEXT_REQUIRE_IAP;
-    else process.env.DERBYNEXT_REQUIRE_IAP = prev;
-    await race.close();
+    if (prevHosted === undefined) delete process.env.DERBYNEXT_HOSTED;
+    else process.env.DERBYNEXT_HOSTED = prevHosted;
+    if (prevUrl === undefined) delete process.env.DERBYNEXT_PUBLIC_URL;
+    else process.env.DERBYNEXT_PUBLIC_URL = prevUrl;
   }
 });
 

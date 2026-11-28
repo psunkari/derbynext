@@ -152,14 +152,6 @@ export async function adminRoutes(req: IncomingMessage, res: ServerResponse, acc
   const url = new URL(req.url ?? '/', 'http://derbynext.invalid');
   const path = url.pathname.replace(/\/+$/, '') || '/';
   if (path !== '/admin' && !path.startsWith('/admin/')) return false;
-  if (process.env.DERBYNEXT_REQUIRE_IAP === '1') {
-    const iapEmail = req.headers['x-goog-authenticated-user-email'];
-    const iapJwt = req.headers['x-goog-iap-jwt-assertion'];
-    if (!iapEmail && !iapJwt) {
-      sendHtml(res, 403, page('Admin access', '<div class="dn-alert err">Cloud IAP sign-in is required for admin pages.</div>'));
-      return true;
-    }
-  }
   const account = await accounts.sessionAccount(cookieValue(req.headers.cookie, ACCOUNT_COOKIE));
   if (!account) {
     res.writeHead(303, { location: `/account?next=${encodeURIComponent(url.pathname + url.search)}` });

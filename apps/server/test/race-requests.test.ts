@@ -20,14 +20,14 @@ before(async () => {
   if (skip) return;
   race = await startRaceServer('derbynext-requests-');
   origin = new URL(race.baseUrl).origin;
-  saved = { passwords: process.env.DERBYNEXT_HOSTED_ROLE_PASSWORDS, admin: process.env.DERBYNEXT_ADMIN_EMAIL };
+  saved = { passwords: process.env.DERBYNEXT_HOSTED_ROLE_PASSWORDS, admin: process.env.DERBYNEXT_ADMIN_EMAILS };
   delete process.env.DERBYNEXT_HOSTED_ROLE_PASSWORDS;
-  process.env.DERBYNEXT_ADMIN_EMAIL = 'site-admin@example.com';
+  process.env.DERBYNEXT_ADMIN_EMAILS = 'site-admin@example.com';
 });
 after(async () => {
   if (saved.passwords !== undefined) process.env.DERBYNEXT_HOSTED_ROLE_PASSWORDS = saved.passwords;
-  if (saved.admin === undefined) delete process.env.DERBYNEXT_ADMIN_EMAIL;
-  else process.env.DERBYNEXT_ADMIN_EMAIL = saved.admin;
+  if (saved.admin === undefined) delete process.env.DERBYNEXT_ADMIN_EMAILS;
+  else process.env.DERBYNEXT_ADMIN_EMAILS = saved.admin;
   await race?.close();
 });
 

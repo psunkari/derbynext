@@ -46,7 +46,7 @@ test('a new race uses only its own devices: nothing for families or the audience
     assert.equal(res.status, 404, path);
     assert.equal((JSON.parse(res.text) as { error: string }).error, 'no-phones', path);
   }
-  for (const [name, fields] of [['signup.open', { open: '1' }], ['signup.share', { share: '1' }], ['signup.codes', { on: '1' }],
+  for (const [name, fields] of [['signup.open', { open: '1' }], ['signup.share', { share: '1' }],
     ['family.link', { racer: '1' }], ['ballot.open', { state: 'open' }]] as const) {
     const { status, body } = await call(name, fields);
     assert.notEqual(status, 200, name);
@@ -70,7 +70,6 @@ test('volunteers still work without public phones', async () => {
 
 test('the family secret is not readable without signing in', async () => {
   await call('phones.set', { everyone: '1' });
-  await call('signup.codes', { on: '1' });
   // Printing a card makes the secret
   await fetch(new URL('render-document/racer/CheckInCardDocument?ids=1', race.baseUrl), { headers: { cookie } });
   const res = await fetch(new URL('api/queries/settings.list?key=derbynext-family-secret', race.baseUrl));

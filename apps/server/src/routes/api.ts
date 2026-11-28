@@ -63,7 +63,7 @@ function settingsPayload(db: TypedDb, settings: Settings, rounds: unknown): Reco
   return {
     laneCount: settings.laneCount(),
     usePoints: settings.boolean('use-points'),
-    dropSlowest: settings.boolean('drop-slowest'),
+    dropSlowest: settings.integer('scoring', 0) === 1,
     useMasterSched: settings.boolean('use-master-sched'),
     trackLength: Number(settings.string('track-length', '40')) || 40,
     nameStyle: settings.integer('name-style', FULL_NAME),
@@ -687,7 +687,7 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
     const written: Record<string, unknown> = { action: 'settings.write' };
     if (typeof body.laneCount === 'number') written['n-lanes'] = body.laneCount;
     if (typeof body.usePoints === 'boolean') written['use-points'] = body.usePoints ? 1 : 0;
-    if (typeof body.dropSlowest === 'boolean') written['drop-slowest'] = body.dropSlowest ? 1 : 0;
+    if (typeof body.dropSlowest === 'boolean') written['scoring'] = body.dropSlowest ? 1 : 0;
     if (typeof body.useMasterSched === 'boolean') written['use-master-sched'] = body.useMasterSched ? 1 : 0;
     if (typeof body.trackLength === 'number') written['track-length'] = body.trackLength;
     if (typeof body.nameStyle === 'number') written['name-style'] = body.nameStyle;
@@ -696,7 +696,7 @@ export function registerApiRoutes(router: Router, app: AppContext, changes?: Cha
       await settings.set('lane_count', Math.floor(body.laneCount));
     }
     if (typeof body.usePoints === 'boolean') await settings.set('use-points', body.usePoints ? 1 : 0);
-    if (typeof body.dropSlowest === 'boolean') await settings.set('drop-slowest', body.dropSlowest ? 1 : 0);
+    if (typeof body.dropSlowest === 'boolean') await settings.set('scoring', body.dropSlowest ? 1 : 0);
     if (typeof body.useMasterSched === 'boolean') await settings.set('use-master-sched', body.useMasterSched ? 1 : 0);
     if (typeof body.trackLength === 'number' && body.trackLength > 0) await settings.set('track-length', body.trackLength);
     if (typeof body.nameStyle === 'number') await settings.set('name-style', body.nameStyle);

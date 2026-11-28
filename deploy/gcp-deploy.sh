@@ -43,7 +43,7 @@ gcloud run deploy "${SERVICE}" \
   --min-instances 0 \
   --max-instances 5 \
   --add-cloudsql-instances "${PROJECT_ID}:${REGION}:${SQL_INSTANCE}" \
-  --set-env-vars "DERBYNEXT_HOSTED=1,DERBYNEXT_PUBLIC_URL=${PUBLIC_URL},DERBYNEXT_ADMIN_EMAILS=${ADMIN_EMAILS},DERBYNEXT_ADMIN_EMAIL=${ADMIN_EMAILS%%,*},DERBYNEXT_MEDIA=gs://${BUCKET},DERBYNEXT_EMAIL_FROM=${EMAIL_FROM},DERBYNEXT_GCS_KEY_FILE=/secrets/gcs-key.json${MAIL_ENV}" \
+  --set-env-vars "DERBYNEXT_HOSTED=1,DERBYNEXT_PUBLIC_URL=${PUBLIC_URL},DERBYNEXT_ADMIN_EMAILS=${ADMIN_EMAILS},DERBYNEXT_MEDIA=gs://${BUCKET},DERBYNEXT_EMAIL_FROM=${EMAIL_FROM},DERBYNEXT_GCS_KEY_FILE=/secrets/gcs-key.json${MAIL_ENV}" \
   --set-secrets "DERBYNEXT_POSTGRES=derbynext-postgres:latest,DERBYNEXT_GOOGLE_CLIENT_ID=derbynext-google-client-id:latest,DERBYNEXT_GOOGLE_CLIENT_SECRET=derbynext-google-client-secret:latest,${MAIL_SECRET},/secrets/gcs-key.json=derbynext-gcs-key:latest"
 
 # 3. Deploy/update daily 30-day retention Cloud Run Job

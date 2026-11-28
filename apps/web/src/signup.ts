@@ -337,25 +337,6 @@ export function initFamilySignupPage(): void {
     drawShare();
   }));
   drawShare();
-  let codes = props.codes;
-  const codesBtn = h('button.dn-btn', { type: 'button' }) as HTMLButtonElement;
-  const codesText = h('div.dn-stack', null);
-  const drawCodes = () => {
-    codesBtn.textContent = codes ? 'Turn off family codes' : 'Turn on family codes';
-    codesBtn.className = codes ? 'dn-btn' : 'dn-btn dn-btn-primary';
-    clear(codesText,
-      h('p', { style: 'margin:0' }, codes
-        ? [h('strong', null, 'Family codes are on. '), 'Check-in cards print with each family’s code and QR code so families can follow their racer on race day.']
-        : [h('strong', null, 'Family codes are off. '), 'Turn them on to print a code on each check-in card that families use to follow their racer on race day.']),
-      h('p.dn-kiosk-hint', null, props.hosted
-        ? 'Reprint check-in cards after turning family codes on or off. Each code works only for this race.'
-        : 'Families’ phones must be able to reach this computer: on the venue’s Wi-Fi, or at a fixed address set in the config-url file (then cards also get a QR code). Without that, leave codes off. Reprint check-in cards after changing this.'));
-  };
-  codesBtn.addEventListener('click', () => void busy(codesBtn, async () => {
-    codes = (await act('signup.codes', { on: !codes })).on;
-    drawCodes();
-  }));
-  drawCodes();
   // Whose phones reach DerbyNext: everything below is only for a race that uses families' phones
   let phones = props.phones;
   const phonesBtn = h('button.dn-btn', { type: 'button' }) as HTMLButtonElement;
@@ -366,11 +347,11 @@ export function initFamilySignupPage(): void {
     phonesBtn.className = phones ? 'dn-btn' : 'dn-btn dn-btn-primary';
     clear(phonesText,
       h('p', { style: 'margin:0' }, phones
-        ? [h('strong', null, 'Families’ phones: on. '), 'Families can sign up, follow their racers, see shared results and vote on their phones, as you choose below.']
-        : [h('strong', null, 'Only our own devices. '), 'Nothing asks families or the audience to use a phone: no sign-up, family pages, family links or codes, shared results or phone voting, and no screen shows a QR code for them. Volunteers’ phones still work.']),
+        ? [h('strong', null, 'Families’ phones: on. '), 'Families can sign up, follow their racers (check-in cards print with each family’s code), see shared results and vote on their phones.']
+        : [h('strong', null, 'Only our own devices. '), 'Nothing asks families or the audience to use a phone: no sign-up, family pages, family codes on cards, shared results or phone voting, and no screen shows a QR code for them. Volunteers’ phones still work.']),
       h('p.dn-kiosk-hint', null, props.hosted
-        ? 'Turn this on when you want parents to sign up and follow their own racers from their phones.'
-        : 'Use families’ phones only when they can reach this computer: on the venue’s Wi-Fi, or a hosted server.'));
+        ? 'Reprint check-in cards if you change this after printing.'
+        : 'Use families’ phones only when they can reach this computer (on the venue’s Wi-Fi, or with DERBYNEXT_PUBLIC_URL set). Reprint check-in cards after changing this.'));
     for (const c of familyCards) c.hidden = !phones;
   };
   phonesBtn.addEventListener('click', () => void busy(phonesBtn, async () => {
@@ -389,9 +370,7 @@ export function initFamilySignupPage(): void {
       : 'Racers families add appear on the Check-In page with everyone else.'),
     h('div.dn-toolbar', null, toggle)),
   h('div.dn-card.dn-stack', { style: 'max-width:720px;margin-top:16px' },
-    h('h2.dn-section-title', null, 'Results for families'), shareText, h('div.dn-toolbar', null, shareBtn)),
-  h('div.dn-card.dn-stack', { style: 'max-width:720px;margin-top:16px' },
-    h('h2.dn-section-title', null, 'Family codes on race day'), codesText, h('div.dn-toolbar', null, codesBtn)));
+    h('h2.dn-section-title', null, 'Results for families'), shareText, h('div.dn-toolbar', null, shareBtn)));
   familyCards.push(...([...root.children] as HTMLElement[]).filter((c) => c !== phonesCard));
   draw();
   drawPhones();

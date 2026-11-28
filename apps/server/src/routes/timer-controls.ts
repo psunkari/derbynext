@@ -1,12 +1,13 @@
 // The Timer Test page's controls: which timer and port, its settings, test
 // mode, remote start, its log, and what it's doing now. All take race control.
 
-import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { action, field, query, refuse } from '../calls/define.ts';
 import { hosted } from '../db/race-db.ts';
 import { currentRace } from '../http/race-context.ts';
 import { asId, getRunningRound, jsonCurrentHeat } from '../domain/racing.ts';
+import { settingsLocked } from '../domain/setup-details.ts';
 import {
   hasRemoteStart,
   jsonTimerDetails,
@@ -136,7 +137,7 @@ export const timerLog = query({
     if (fd === null) refuse('nolog', `No log file ${logName}`, { 'file-size': 0 });
     try {
       const reply: { 'log-file-name'?: string; 'file-data'?: string; 'file-size': number } = { 'file-size': fstatSync(fd).size };
-      if (!existsSync(join(session.configdir, 'settings.lock'))) reply['log-file-name'] = logName;
+      if (!settingsLocked(session.configdir)) reply['log-file-name'] = logName;
       if (reply['file-size'] < seek) {
         reply['file-size'] = 0;
       } else if (reply['file-size'] > seek) {

@@ -59,8 +59,8 @@ if (hosted()) {
 }
 
 const home = join(homedir(), 'DerbyNext');
-const configDir = process.env.DERBYNEXT_CONFIG_DIR ?? process.env.DERBYNET_CONFIG_DIR ?? join(home, 'config');
-const dataDir = process.env.DERBYNEXT_DATA_DIR ?? process.env.DERBYNET_DATA_DIR ?? home;
+const configDir = process.env.DERBYNEXT_CONFIG_DIR ?? join(home, 'config');
+const dataDir = process.env.DERBYNEXT_DATA_DIR ?? home;
 if (!hosted() && process.env.DERBYNEXT_FIRST_RUN !== '0') {
   const race = ensureRace({ configDir, dataDir });
   if (race.created && race.reused) {
