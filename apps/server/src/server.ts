@@ -5,7 +5,6 @@ import { hostedRaceFolder } from './app-context.ts';
 import { checkDbHealth, hosted, hostedRaceKey, raceDb, raceForSlug } from './db/race-db.ts';
 import { accountRoutes, type NewRaceSettings } from './http/account-routes.ts';
 import { adminRoutes } from './http/admin-routes.ts';
-import { renderLandingPage } from './ui/landing.ts';
 import { renderSiteShell } from './ui/site-shell.ts';
 import { makeRaceFolder } from './routes/setup.ts';
 import { currentRace, RESERVED_SLUGS, SLUG_PATTERN, withRace } from './http/race-context.ts';
@@ -136,7 +135,25 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
   if (raceFolder && await adminRoutes(req, res, hostedAccounts(), raceFolder)) return;
   if (staticFiles && !isPrivatePath(url.pathname) && serveStatic(staticFiles, req, res, url.pathname)) return;
   if (url.pathname === '/') {
-    sendHtml(res, 200, renderLandingPage());
+    sendHtml(res, 200, renderSiteShell({
+      title: 'DerbyNext',
+      subtitle: 'Hosted Pinewood Derby',
+      narrow: true,
+      headerLinks: [{ label: 'Sign in', href: '/account' }],
+    }, `<div class="dn-page-head"><h1>DerbyNext</h1></div>
+<div class="dn-stack">
+  <div class="dn-card">
+    <h2>Run your Pinewood Derby online</h2>
+    <p class="dn-muted" style="margin:0 0 16px">Plan groups and lanes, check in cars, run heats with your track timer, and share live standings and awards—all from the browser.</p>
+    <div class="dn-row">
+      <a class="dn-btn dn-btn-primary" href="/account">Sign in to run a race</a>
+    </div>
+  </div>
+  <div class="dn-card">
+    <h2>Looking for a family race?</h2>
+    <p class="dn-muted" style="margin:0">Each race has its own address here: ask your race organizer for the link or QR code.</p>
+  </div>
+</div>`));
     return;
   }
   sendHtml(res, 404, renderSiteShell({ title: 'Not Found', narrow: true, headerLinks: [{ label: 'Your account', href: '/account' }] },
