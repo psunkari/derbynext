@@ -40,6 +40,7 @@ const LANDING_SCRIPT = `<script>(function () {
   var tabs = document.querySelectorAll('.dnl-tab');
   var panels = {
     projector: document.getElementById('shot-projector'),
+    home: document.getElementById('shot-home'),
     console: document.getElementById('shot-console'),
     checkin: document.getElementById('shot-checkin')
   };
@@ -150,6 +151,7 @@ ${THEME_INIT_SCRIPT}
         </div>
         <div class="dnl-tabs" role="tablist" aria-label="Product views">
           <button type="button" class="dnl-tab active" data-shot="projector">TV / Projector</button>
+          <button type="button" class="dnl-tab" data-shot="home">Organizer Home</button>
           <button type="button" class="dnl-tab" data-shot="console">Race Console</button>
           <button type="button" class="dnl-tab" data-shot="checkin">Check-In &amp; Cars</button>
         </div>
@@ -160,6 +162,12 @@ ${THEME_INIT_SCRIPT}
           <img class="dnl-shot-img" src="/img/preview-now-racing.webp" alt="DerbyNext Now Racing big-screen display showing 4-lane finish times, places, and Up Next heat" loading="eager"/>
           <div class="dnl-shot-caption">
             <strong>Big-Screen Now Racing Display:</strong> Pair any smart TV or projector with a short code. Reveals finish places with dramatic countdowns while calling the next heat's scouts to the track.
+          </div>
+        </div>
+        <div id="shot-home" class="dnl-shot-panel">
+          <img class="dnl-shot-img" src="/img/preview-home.webp" alt="DerbyNext Organizer Home showing race-day readiness cards and the guided 6-step derby checklist" loading="eager"/>
+          <div class="dnl-shot-caption">
+            <strong>Organizer Home &amp; 6-Step Checklist:</strong> Live readiness summary at a glance and six guided steps from planning to sharing certificates—with the next step lit up so first-time volunteers always know what comes next.
           </div>
         </div>
         <div id="shot-console" class="dnl-shot-panel">
