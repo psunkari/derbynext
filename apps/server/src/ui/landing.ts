@@ -150,21 +150,15 @@ ${THEME_INIT_SCRIPT}
           <p>Pair any TV or projector in the hall, run heats from one calm console, and check cars in fast.</p>
         </div>
         <div class="dnl-tabs" role="tablist" aria-label="Product views">
-          <button type="button" class="dnl-tab active" data-shot="projector">TV / Projector</button>
-          <button type="button" class="dnl-tab" data-shot="home">Organizer Home</button>
+          <button type="button" class="dnl-tab active" data-shot="home">Organizer Home</button>
           <button type="button" class="dnl-tab" data-shot="console">Race Console</button>
           <button type="button" class="dnl-tab" data-shot="checkin">Check-In &amp; Cars</button>
+          <button type="button" class="dnl-tab" data-shot="projector">TV / Projector</button>
         </div>
       </div>
 
       <div class="dnl-shot-frame">
-        <div id="shot-projector" class="dnl-shot-panel active">
-          <img class="dnl-shot-img" src="/img/preview-now-racing.webp" alt="DerbyNext Now Racing big-screen display showing 4-lane finish times, places, and Up Next heat" loading="eager"/>
-          <div class="dnl-shot-caption">
-            <strong>Big-Screen Now Racing Display:</strong> Pair any smart TV or projector with a short code. Reveals finish places with dramatic countdowns while calling the next heat's scouts to the track.
-          </div>
-        </div>
-        <div id="shot-home" class="dnl-shot-panel">
+        <div id="shot-home" class="dnl-shot-panel active">
           <img class="dnl-shot-img" src="/img/preview-home.webp" alt="DerbyNext Organizer Home showing race-day readiness cards and the guided 6-step derby checklist" loading="eager"/>
           <div class="dnl-shot-caption">
             <strong>Organizer Home &amp; 6-Step Checklist:</strong> Live readiness summary at a glance and six guided steps from planning to sharing certificates—with the next step lit up so first-time volunteers always know what comes next.
@@ -180,6 +174,12 @@ ${THEME_INIT_SCRIPT}
           <img class="dnl-shot-img" src="/img/preview-checkin.webp" alt="DerbyNext Check-In table showing passed inspection badges, car photos, barcode scanning, and roster import" loading="eager"/>
           <div class="dnl-shot-caption">
             <strong>Check-In &amp; Inspection:</strong> Import a spreadsheet or use Family Sign-Up, print barcode car tags, and check cars in from laptops or multiple volunteer phones—with car photos and optional racer photos.
+          </div>
+        </div>
+        <div id="shot-projector" class="dnl-shot-panel">
+          <img class="dnl-shot-img" src="/img/preview-now-racing.webp" alt="DerbyNext Now Racing big-screen display showing 4-lane finish times, places, and Up Next heat" loading="eager"/>
+          <div class="dnl-shot-caption">
+            <strong>Big-Screen Now Racing Display:</strong> Pair any smart TV or projector with a short code. Reveals finish places with dramatic countdowns while calling the next heat's scouts to the track.
           </div>
         </div>
       </div>
