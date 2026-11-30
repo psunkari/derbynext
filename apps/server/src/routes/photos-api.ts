@@ -21,6 +21,7 @@ import { parseMultipart } from '../http/multipart.ts';
 import { BodyTooLargeError, sendJson } from '../http/router.ts';
 import type { HttpContext, Router } from '../http/router.ts';
 import type { ChangeFeed } from '../live/change-feed.ts';
+import { stripImageMetadata } from '../media/strip-exif.ts';
 import { Permission } from '../session/permissions.ts';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif']);
@@ -165,7 +166,7 @@ export function registerPhotosApi(router: Router, app: AppContext, changes?: Cha
       return;
     }
     const name = storedName(photo.filename || 'photo.jpg', (n) => o.repo.files.exists(dir + sep + n));
-    await o.repo.files.write(dir + sep + name, photo.data, contentType(name));
+    await o.repo.files.write(dir + sep + name, stripImageMetadata(photo.data), contentType(name));
     await recordAction(o.db, { action: 'photo.upload', repo: o.repo.name, photo: name });
     const racerid = Number(form?.fields.get('racerid') ?? 0);
     if (Number.isInteger(racerid) && racerid > 0) await assignPhoto(o.db, o.repo, racerid, name);
@@ -232,7 +233,7 @@ export function registerPhotosApi(router: Router, app: AppContext, changes?: Cha
       return;
     }
     if (isEdit) await recordAction(o.db, { action: 'photo.edit', repo: o.repo.name, photo: name, render });
-    const renders = await storeEditedPhoto(o.db, o.repo, o.session.cwd, name, render, image.data);
+    const renders = await storeEditedPhoto(o.db, o.repo, o.session.cwd, name, render, stripImageMetadata(image.data));
     if (isEdit) changes?.publish('photo.edit');
     sendJson(ctx.res, 200, { renders, cacheBreaker: Date.now() }, o.headers);
   });

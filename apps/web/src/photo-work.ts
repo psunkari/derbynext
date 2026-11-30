@@ -116,33 +116,34 @@ const ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/gif']);
 const MAX_SIDE = 3000;
 
 /**
- * A picture ready to upload: as it is if it's a JPEG, PNG or GIF of a sensible
- * size; otherwise (an iPhone's HEIC, a huge camera picture) redrawn as a JPEG,
- * if this browser can read it.
+ * A picture ready to upload: JPEGs and PNGs are always redrawn through a
+ * canvas so EXIF orientation is baked in and EXIF/GPS location metadata is
+ * stripped before leaving the device; small GIFs pass through as-is.
  */
 export async function prepareUpload(file: File): Promise<File> {
+  if (file.type === 'image/gif' && file.size < 4 * 1024 * 1024) return file;
   let bitmap: ImageBitmap | null = null;
-  if (ACCEPTED.has(file.type) && file.size < 4 * 1024 * 1024) return file;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
     if (ACCEPTED.has(file.type)) return file;
     throw new Error(`${file.name} isn't a picture this browser can read (use JPEG or PNG).`);
   }
-  if (ACCEPTED.has(file.type) && bitmap.width <= MAX_SIDE && bitmap.height <= MAX_SIDE) {
-    bitmap.close();
-    return file;
-  }
-  const size = bitmap.width > MAX_SIDE || bitmap.height > MAX_SIDE
-    ? fit(bitmap.width, bitmap.height, MAX_SIDE, MAX_SIDE) : { width: bitmap.width, height: bitmap.height };
+  const scaled = bitmap.width > MAX_SIDE || bitmap.height > MAX_SIDE;
+  const size = scaled
+    ? fit(bitmap.width, bitmap.height, MAX_SIDE, MAX_SIDE)
+    : { width: bitmap.width, height: bitmap.height };
   const canvas = canvasOf(size.width, size.height);
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, size.width, size.height);
   bitmap.close();
-  const blob = await toBlob(canvas, 'image/jpeg');
+  const keepPng = file.type === 'image/png' && !scaled;
+  const mime = keepPng ? 'image/png' : 'image/jpeg';
+  const ext = keepPng ? 'png' : 'jpg';
+  const blob = await toBlob(canvas, mime);
   const stem = file.name.replace(/\.[^.]*$/, '') || 'photo';
-  return new File([blob], `${stem}.jpg`, { type: 'image/jpeg' });
+  return new File([blob], `${stem}.${ext}`, { type: mime });
 }
 
 /** Uploads a picture (to a racer, if racerid is given) and makes its scaled versions. Returns its stored name. */

@@ -48,7 +48,7 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
 }
 
 function page(title: string, body: string, account?: Account | null): string {
-  const headerLinks: { label: string; href: string }[] = [];
+  const headerLinks: { label: string; href: string }[] = [{ label: 'Privacy', href: '/privacy' }];
   if (account && isSiteAdmin(account)) headerLinks.push({ label: 'Site Admin', href: '/admin' });
   if (account) headerLinks.push({ label: 'Your account', href: '/account' });
   return renderSiteShell({

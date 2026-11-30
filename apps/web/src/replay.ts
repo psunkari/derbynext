@@ -235,7 +235,7 @@ export function initReplayPage(): void {
 
   clear(setup, h('div.dn-card.dn-stack.dn-replay-card', null,
     h('h1', null, 'Instant Replay'),
-    h('p.dn-kiosk-hint', null, 'Records the last seconds of each heat and replays them in slow motion over a screen display.'),
+    h('p.dn-kiosk-hint', null, 'Records the last seconds of each heat and replays them in slow motion over a screen display. Aim the camera closely at the finish-line lanes so youth spectators are not recorded.'),
     cameraWarning(),
     typeof window.MediaRecorder === 'undefined'
       ? h('div.dn-callout', null, "This browser can't record video, so replays work but can't be saved.") : null,
@@ -290,7 +290,7 @@ export function initCameraPage(): void {
   camera.addEventListener('change', () => void choose());
   navigator.mediaDevices?.addEventListener('devicechange', () => void refresh());
   clear(root, h('div.dn-card.dn-stack', null,
-    h('p', null, 'Point this camera at the finish line. Keep this page open; the replay station records from it.'),
+    h('p', null, 'Point this camera closely at the finish-line track lanes (avoiding youth spectators in the frame). Keep this page open; the replay station records from it.'),
     cameraWarning(), preview, field('Camera', camera), show.label, status));
   void refresh();
 }

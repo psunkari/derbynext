@@ -45,6 +45,25 @@ export interface RetentionResult {
   errors: string[];
 }
 
+/** Immediately deletes a hosted race's personal media, family sign-ups/codes, and browser sessions while keeping race results and accounts. */
+export async function cleanupRacePersonalData(raceId: number, slug: string, store: ObjectStore, poolArg?: Pool): Promise<void> {
+  const pool = poolArg ?? await serverPool();
+  await store.deletePrefix(`races/${raceId}/`);
+  await pool.query(`DELETE FROM ${DATA_SCHEMA}.media WHERE race_id = $1`, [raceId]);
+  await pool.query(`DELETE FROM ${DATA_SCHEMA}.sessions WHERE key LIKE $1`, [`${slug}:%`]);
+
+  const db = await raceDb(hostedRaceKey(slug));
+  if (await db.tableExists('RegistrationInfo')) {
+    await db.run("UPDATE RegistrationInfo SET imagefile = '', carphoto = ''");
+  }
+  if (await db.tableExists('DerbyNextFamilyRacers')) {
+    await db.run('DELETE FROM DerbyNextFamilyRacers');
+  }
+
+  await pool.query(`UPDATE ${DATA_SCHEMA}.races SET retention_cleaned_at = now() WHERE race_id = $1`, [raceId]);
+  forgetRace(slug);
+}
+
 /**
  * Runs one pass of the hosted retention job:
  * 1. Races at or past their cleanup date have their media, family sign-up links,
@@ -88,20 +107,7 @@ export async function runRetentionJob(options: {
       const { cleanupDate, warningDate } = retentionSchedule(raceDate, extended);
 
       if (today >= cleanupDate) {
-        await options.store.deletePrefix(`races/${raceId}/`);
-        await pool.query(`DELETE FROM ${DATA_SCHEMA}.media WHERE race_id = $1`, [raceId]);
-        await pool.query(`DELETE FROM ${DATA_SCHEMA}.sessions WHERE key LIKE $1`, [`${row.slug}:%`]);
-
-        const db = await raceDb(hostedRaceKey(row.slug));
-        if (await db.tableExists('RegistrationInfo')) {
-          await db.run("UPDATE RegistrationInfo SET imagefile = '', carphoto = ''");
-        }
-        if (await db.tableExists('DerbyNextFamilyRacers')) {
-          await db.run('DELETE FROM DerbyNextFamilyRacers');
-        }
-
-        await pool.query(`UPDATE ${DATA_SCHEMA}.races SET retention_cleaned_at = now() WHERE race_id = $1`, [raceId]);
-        forgetRace(row.slug);
+        await cleanupRacePersonalData(raceId, row.slug, options.store, pool);
         cleaned.push(row.slug);
       } else if (today >= warningDate && row.retention_warned_at === null) {
         const owners = (await pool.query(

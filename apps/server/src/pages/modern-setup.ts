@@ -95,6 +95,7 @@ export function registerSetupPage(router: Router, app: AppContext): void {
         extended: ret.extendedAt !== null,
         cleanedAt: ret.cleanedAt,
         canExtend: Boolean(ret.raceDate) && ret.extendedAt === null && ret.cleanedAt === null && session.account?.race_role === 'owner',
+        canCleanup: ret.cleanedAt === null && session.account?.race_role === 'owner',
       } : null,
     }, headers);
   });

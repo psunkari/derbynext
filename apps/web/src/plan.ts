@@ -12,6 +12,7 @@ interface PlanState {
   runsPerLane: number; scoring: 'times' | 'points'; groupTrophies: number; overallTrophies: number; designAwards?: string[];
   racers: Record<string, number>;
   phones?: 'everyone' | 'ours';
+  nameStyle?: 'initial' | 'full';
 }
 interface CopyableRace { id: string; label: string }
 interface PlanReply {
@@ -131,6 +132,13 @@ export async function initPlanPage(): Promise<void> {
     : null;
   const raceDate = hosted ? input({ type: 'date', value: hosted.raceDate ?? '' }) : null;
 
+  // ---- Racer name privacy on screens & standings ----
+  plan.nameStyle ??= 'initial';
+  const nameStylePick = choice<'initial' | 'full'>('name_style', [
+    ['initial', 'First name and last initial (recommended)', 'Shows “Maya C.” on TVs, projectors, and standings for youth privacy; Check-In and personal certificates still use full names'],
+    ['full', 'First and last name', 'Shows full last names on venue screens and standings'],
+  ], plan.nameStyle, (v) => { plan.nameStyle = v; });
+
   // ---- Phones at the race: a question about the network ----
   plan.phones ??= 'ours';
   const phonesPick = choice<'everyone' | 'ours'>('phones', [
@@ -199,6 +207,7 @@ export async function initPlanPage(): Promise<void> {
         group_trophies: Number(groupTrophies.value), overall_trophies: Number(overallTrophies.value),
         design_awards: (reply.designAwards ?? []).filter((n) => chosen.has(n)).join('\n'),
         phones: plan.phones ?? 'ours',
+        name_style: plan.nameStyle ?? 'initial',
         ...(timeZone ? { time_zone: timeZone.value } : {}),
         ...(raceDate ? { race_date: raceDate.value } : {}),
       });
@@ -264,6 +273,7 @@ export async function initPlanPage(): Promise<void> {
   clear(root,
     copyCard,
     card('Who is racing?', clubPick, field('What is the event called?', eventName),
+      h('div', null, h('div.dn-field-label', null, 'Racer names on screens & standings'), nameStylePick),
       raceDate ? field('When is the race?', raceDate, 'Photos, videos and sign-ups are deleted 30 days after the race date.') : null,
       timeZone ? field('Which time zone is the race in?', timeZone) : null),
     card('Groups', h('p.dn-kiosk-hint', null, 'Racers race and win trophies in their ', groupWord, '. The order here is the racing order.'),

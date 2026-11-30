@@ -8,7 +8,7 @@
 
 import { heatName } from '../domain/race-events.ts';
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { AppContext, SessionInfo } from '../app-context.ts';
 import { currentSchema } from '../db/schema.ts';
@@ -462,7 +462,26 @@ export const retentionExtend = action({
   },
 });
 
-export const setupCalls = [databasePurge, databaseExecute, retentionExtend] as const;
+/** Hosted: immediately purges personal media (photos, videos) and family sign-up links without waiting 30 days (Owners only). */
+export const retentionCleanup = action({
+  name: 'retention.cleanup',
+  permission: Permission.SetUp,
+  input: {},
+  async run({ session, log }) {
+    const race = currentRace();
+    if (!race) refuse('not-hosted', 'Only hosted races have hosted media cleanup.');
+    if (session.account?.race_role !== 'owner') refuse('notauthorized', 'Only a race Owner can delete hosted personal data.');
+    const { raceRetentionInfo } = await import('../db/race-db.ts');
+    const info = await raceRetentionInfo(race.id!);
+    if (info?.cleanedAt) refuse('already-cleaned', 'Personal media and family sign-up links have already been deleted.');
+    const { cleanupRacePersonalData } = await import('../accounts/retention.ts');
+    const { mediaStore } = await import('../media/object-store.ts');
+    await cleanupRacePersonalData(race.id!, race.slug, mediaStore(dirname(dirname(race.folder ?? '.'))));
+    log('Deleted hosted photos, videos, and family sign-up links');
+  },
+});
+
+export const setupCalls = [databasePurge, databaseExecute, retentionExtend, retentionCleanup] as const;
 
 /** setup.nodata: opens or makes a race without needing one open first, so it keeps its own handler. */
 export function registerSetup(registry: Registry, app: AppContext): void {

@@ -12,6 +12,7 @@ import type { Settings } from '../db/settings.ts';
 import type { TypedDb } from '../db/typed-db.ts';
 import { cleanUpEmptyClassesAndRanks } from './groups.ts';
 import { findOrCreatePartition, trimWhitespace } from './racers.ts';
+import { FIRST_NAME_LAST_INITIAL, FULL_NAME } from './racing.ts';
 import { countOneBits } from './schedule.ts';
 
 export interface Club {
@@ -62,6 +63,8 @@ export interface Plan {
    * leaves it as it is.
    */
   phones?: 'everyone' | 'ours';
+  /** How racer names appear on screens and standings ('initial' = Maya C., 'full' = Maya Chen). */
+  nameStyle?: 'initial' | 'full';
 }
 
 /** Design awards most derbies give, offered on the plan. */
@@ -88,8 +91,13 @@ export async function readPlan(db: TypedDb, settings: Settings): Promise<PlanSta
     'SELECT name, (SELECT COUNT(*) FROM RegistrationInfo r WHERE r.partitionid = p.partitionid) AS racers'
     + ' FROM Partitions p ORDER BY sortorder, partitionid');
   const timer = settings.string('derbynext-timer', '');
+  const done = settings.boolean('derbynext-plan-done');
+  const rawNameStyle = settings.get('name-style');
+  const nameStyle: 'initial' | 'full' = rawNameStyle !== undefined
+    ? (settings.integer('name-style', FULL_NAME) === FIRST_NAME_LAST_INITIAL ? 'initial' : 'full')
+    : (done ? 'full' : 'initial');
   return {
-    done: settings.boolean('derbynext-plan-done'),
+    done,
     club: club || preset.key,
     event: settings.string('derbynext-event', preset.event),
     lanes: settings.integer('lane_count', 0) || 4,
@@ -103,6 +111,7 @@ export async function readPlan(db: TypedDb, settings: Settings): Promise<PlanSta
       { t: DESIGN_TYPE })).map((a) => a.awardname).filter((n) => DESIGN_AWARDS.includes(n)),
     racers: Object.fromEntries(groups.map((g) => [g.name, Number(g.racers)])),
     phones: publicPhones(settings) ? 'everyone' : 'ours',
+    nameStyle,
   };
 }
 
@@ -131,6 +140,9 @@ export async function applyPlan(db: TypedDb, settings: Settings, plan: Plan): Pr
   await settings.set('n-pack-trophies', clamp(plan.overallTrophies, 0, 10));
   if (plan.designAwards) await setDesignAwards(db, plan.designAwards);
   if (plan.phones) await settings.set(PUBLIC_PHONES, plan.phones === 'everyone' ? '1' : '0');
+  if (plan.nameStyle) {
+    await settings.set('name-style', plan.nameStyle === 'initial' ? String(FIRST_NAME_LAST_INITIAL) : String(FULL_NAME));
+  }
 
   const existing = await db.all<{ partitionid: number; name: string; racers: number }>(
     'SELECT partitionid, name, (SELECT COUNT(*) FROM RegistrationInfo r WHERE r.partitionid = p.partitionid) AS racers'

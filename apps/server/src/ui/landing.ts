@@ -243,22 +243,23 @@ ${THEME_INIT_SCRIPT}
       </div>
       <div class="dnl-privacy-grid">
         <article class="dnl-privacy-card">
-          <h3>Private &amp; Unlisted by Default</h3>
-          <p>Hosted races are never listed in a public directory and aren't indexed by search engines. Full rosters, optional racer headshots, and exports stay restricted to invited race staff and paired venue displays.</p>
+          <h3>First Name + Last Initial (&ldquo;Maya C.&rdquo;) by Default</h3>
+          <p>New races default to showing first name and last initial on venue TVs, projectors, and standings—while keeping full names for adult Check-In staff and each scout's personal PDF certificate. Hosted races are never listed publicly or indexed by search engines.</p>
         </article>
         <article class="dnl-privacy-card">
-          <h3>Family-Scoped Links (No Parent Accounts)</h3>
-          <p>Parents don't create accounts or hand over passwords. Each family's private link shows only their own scout's check-in status, upcoming heats, times, and certificate.</p>
+          <h3>Parent-Only Sign-Up &amp; Family-Scoped Links</h3>
+          <p>Designed for parents and adult volunteers (18+)—no youth accounts, emails, or messaging. Each family's private phone link shows only their own child's check-in status, heats, times, and certificate, and audience ballots show car photos and numbers only.</p>
         </article>
         <article class="dnl-privacy-card">
-          <h3>Automatic 30-Day Photo Cleanup</h3>
-          <p>On derbynext.org, car photos, optional racer photos, videos, and family sign-up links are automatically purged 30 days after race day—with an email reminder 7 days prior so you can download your <code class="dnl-code">.zip</code> archive first.</p>
+          <h3>EXIF GPS Stripping &amp; 30-Day Media Cleanup</h3>
+          <p>Location (EXIF/GPS) metadata is stripped automatically from every uploaded photo. On derbynext.org, photos, videos, and family links are purged 30 days after race day—with a 7-day reminder to download your <code class="dnl-code">.zip</code> archive, plus one-click immediate cleanup anytime.</p>
         </article>
         <article class="dnl-privacy-card">
           <h3>No Ads, No Tracking, 100% Local Option</h3>
-          <p>Zero ads, third-party analytics, or data selling. And if your charter organization prohibits cloud storage altogether, run the exact same app locally on your own laptop so zero data leaves the room.</p>
+          <p>Zero ads, third-party analytics, or data selling. And if your chartering organization prohibits cloud storage altogether, run the exact same app locally on your own laptop so zero data leaves the room.</p>
         </article>
       </div>
+      <p class="dnl-privacy-more">Read our plain-English <a href="/privacy">Youth Safety &amp; Privacy Notice &rarr;</a></p>
     </div>
   </section>
 
@@ -330,9 +331,14 @@ ${THEME_INIT_SCRIPT}
 </main>
 
 <footer class="dnl-footer">
-  <div class="dnl-container dnl-footer-inner">
-    <span>DerbyNext &mdash; Open-source (MIT) Pinewood Derby race manager. Derived from <a href="https://derbynet.org" target="_blank" rel="noopener noreferrer">DerbyNet</a> &mdash; thank you to the DerbyNet team and community for building the foundation.</span>
-    <span><a href="https://github.com/psunkari/derbynext/issues" target="_blank" rel="noopener noreferrer">Questions &amp; Support</a> &middot; <a href="/account">Organizer Sign In</a></span>
+  <div class="dnl-container dnl-footer-stack">
+    <div class="dnl-footer-inner">
+      <span>DerbyNext &mdash; Open-source (MIT) Pinewood Derby race manager. Derived from <a href="https://derbynet.org" target="_blank" rel="noopener noreferrer">DerbyNet</a> &mdash; thank you to the DerbyNet team and community for building the foundation.</span>
+      <span><a href="/privacy">Youth Privacy</a> &middot; <a href="https://github.com/psunkari/derbynext/issues" target="_blank" rel="noopener noreferrer">Questions &amp; Support</a> &middot; <a href="/account">Organizer Sign In</a></span>
+    </div>
+    <p class="dnl-footer-legal">
+      DerbyNext is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Scouting America or Awana Clubs International. Pinewood Derby&reg; and Cub Scouts&reg; are registered trademarks of Scouting America; Awana&reg; is a registered trademark of Awana Clubs International.
+    </p>
   </div>
 </footer>
 

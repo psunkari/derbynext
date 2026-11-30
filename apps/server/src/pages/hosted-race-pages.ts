@@ -87,6 +87,60 @@ async function adminActivity(raceId: number): Promise<Html> {
 
 const when = (d: Date) => d.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: currentRace()?.timeZone || undefined });
 
+export function renderPeopleBody(opts: {
+  url: URL;
+  accountId: number;
+  owner: boolean;
+  members: { id: number; name: string; email: string; role: 'owner' | 'coordinator' | 'crew' }[];
+  invites: { id: number; email: string; role: 'owner' | 'coordinator' | 'crew'; invitedBy: string; expires: Date }[];
+  adminLog?: Html;
+}): Html {
+  const { url, accountId, owner, members, invites, adminLog } = opts;
+  const roleSelect = (selected: string) => html`<select class="dn-select" name="role">${RACE_ROLES.map((r) =>
+    html`<option value="${r}"${r === selected ? html` selected` : ''}>${ROLE_NAME[r]}</option>`)}</select>`;
+  const adultAdmins = members.filter((m) => m.role === 'owner' || m.role === 'coordinator').length;
+  const pendingAdmins = invites.filter((i) => i.role === 'owner' || i.role === 'coordinator').length;
+  const twoDeepNotice = adultAdmins + pendingAdmins < 2
+    ? html`<div class="dn-callout" role="status"><strong>Two-deep adult leadership recommended:</strong> Only one Owner or Coordinator is assigned so far. Invite a second registered adult leader (Owner or Coordinator) so at least two adults oversee race administration.</div>`
+    : html``;
+  return html`<div class="dn-stack">
+    <div class="dn-page-head">
+      <div><div class="phase">Manage</div><h1>People</h1>
+        <p>Who helps run this race. Owners invite people and manage roles; Coordinators run the race; Crew check in cars and help on race day.</p></div>
+      <div class="dn-segmented" role="tablist">
+        <a href="people" class="active" role="tab">People</a>
+        <a href="devices" role="tab">Devices</a>
+      </div>
+    </div>
+    ${notice(url)}
+    ${twoDeepNotice}
+    <div class="dn-card"><table class="dn-table" style="width:100%">
+      <thead><tr><th>Name</th><th>Email</th><th>Role</th>${owner ? html`<th></th>` : ''}</tr></thead>
+      <tbody>${members.map((m) => html`<tr>
+        <td>${m.name || '—'}${m.id === accountId ? ' (you)' : ''}</td><td>${m.email}</td>
+        <td>${owner ? html`<form method="post" action="people/role" style="display:flex;gap:6px">
+            <input type="hidden" name="account" value="${m.id}">${roleSelect(m.role)}<button class="dn-btn dn-btn-sm" type="submit">Change</button></form>`
+          : ROLE_NAME[m.role]}</td>
+        ${owner ? html`<td><form method="post" action="people/remove"><input type="hidden" name="account" value="${m.id}">
+          <button class="dn-btn dn-btn-sm dn-btn-danger" type="submit">Remove</button></form></td>` : ''}
+      </tr>`)}</tbody></table></div>
+    ${owner ? html`<div class="dn-card"><h2 style="margin-top:0;font-size:16px">Invite an adult volunteer</h2>
+      <form method="post" action="people/invite" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input class="dn-input" type="email" name="email" required placeholder="Adult volunteer email" autocomplete="off">
+        ${roleSelect(adultAdmins + pendingAdmins < 2 ? 'coordinator' : 'crew')}
+        <button class="dn-btn dn-btn-primary" type="submit">Send invite</button>
+      </form>
+      <p style="font-size:13px;color:var(--dn-muted)">Invite adult volunteers (18+) only — never enter youth email addresses. The invite works once, for 48 hours; send each volunteer their own invite rather than forwarding links.</p>
+    </div>` : ''}
+    ${invites.length ? html`<div class="dn-card"><h2 style="margin-top:0;font-size:16px">Invites waiting</h2>
+      <table class="dn-table" style="width:100%"><thead><tr><th>Email</th><th>Role</th><th>Invited by</th><th>Until</th>${owner ? html`<th></th>` : ''}</tr></thead>
+      <tbody>${invites.map((i) => html`<tr><td>${i.email}</td><td>${ROLE_NAME[i.role]}</td><td>${i.invitedBy}</td><td>${when(i.expires)}</td>
+        ${owner ? html`<td><form method="post" action="people/revoke"><input type="hidden" name="invite" value="${i.id}">
+          <button class="dn-btn dn-btn-sm" type="submit">Cancel</button></form></td>` : ''}</tr>`)}</tbody></table></div>` : ''}
+    ${adminLog ?? ''}
+  </div>`;
+}
+
 export function registerHostedRacePages(router: Router, app: AppContext): void {
   /** The page context and who's asking, for a hosted race's page; null when not hosted (not found). */
   const open = async (req: IncomingMessage, url: URL) => {
@@ -117,43 +171,14 @@ export function registerHostedRacePages(router: Router, app: AppContext): void {
     const owner = access.role === 'owner';
     const members = await accounts.members(access.raceId);
     const invites = await accounts.pendingInvites(access.raceId);
-    const roleSelect = (selected: string) => html`<select class="dn-select" name="role">${RACE_ROLES.map((r) =>
-      html`<option value="${r}"${r === selected ? html` selected` : ''}>${ROLE_NAME[r]}</option>`)}</select>`;
-    const body = html`<div class="dn-stack">
-      <div class="dn-page-head">
-        <div><div class="phase">Manage</div><h1>People</h1>
-          <p>Who helps run this race. Owners invite people and manage roles; Coordinators run the race; Crew check in cars and help on race day.</p></div>
-        <div class="dn-segmented" role="tablist">
-          <a href="people" class="active" role="tab">People</a>
-          <a href="devices" role="tab">Devices</a>
-        </div>
-      </div>
-      ${notice(url)}
-      <div class="dn-card"><table class="dn-table" style="width:100%">
-        <thead><tr><th>Name</th><th>Email</th><th>Role</th>${owner ? html`<th></th>` : ''}</tr></thead>
-        <tbody>${members.map((m) => html`<tr>
-          <td>${m.name || '—'}${m.id === access.account.id ? ' (you)' : ''}</td><td>${m.email}</td>
-          <td>${owner ? html`<form method="post" action="people/role" style="display:flex;gap:6px">
-              <input type="hidden" name="account" value="${m.id}">${roleSelect(m.role)}<button class="dn-btn dn-btn-sm" type="submit">Change</button></form>`
-            : ROLE_NAME[m.role]}</td>
-          ${owner ? html`<td><form method="post" action="people/remove"><input type="hidden" name="account" value="${m.id}">
-            <button class="dn-btn dn-btn-sm dn-btn-danger" type="submit">Remove</button></form></td>` : ''}
-        </tr>`)}</tbody></table></div>
-      ${owner ? html`<div class="dn-card"><h2 style="margin-top:0;font-size:16px">Invite someone</h2>
-        <form method="post" action="people/invite" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <input class="dn-input" type="email" name="email" required placeholder="Their email" autocomplete="off">
-          ${roleSelect('crew')}
-          <button class="dn-btn dn-btn-primary" type="submit">Send invite</button>
-        </form>
-        <p style="font-size:13px;color:var(--dn-muted)">The invite works once, for 48 hours. Send each volunteer their own invite rather than forwarding links.</p>
-      </div>` : ''}
-      ${invites.length ? html`<div class="dn-card"><h2 style="margin-top:0;font-size:16px">Invites waiting</h2>
-        <table class="dn-table" style="width:100%"><thead><tr><th>Email</th><th>Role</th><th>Invited by</th><th>Until</th>${owner ? html`<th></th>` : ''}</tr></thead>
-        <tbody>${invites.map((i) => html`<tr><td>${i.email}</td><td>${ROLE_NAME[i.role]}</td><td>${i.invitedBy}</td><td>${when(i.expires)}</td>
-          ${owner ? html`<td><form method="post" action="people/revoke"><input type="hidden" name="invite" value="${i.id}">
-            <button class="dn-btn dn-btn-sm" type="submit">Cancel</button></form></td>` : ''}</tr>`)}</tbody></table></div>` : ''}
-      ${owner ? await adminActivity(access.raceId) : ''}
-    </div>`;
+    const body = renderPeopleBody({
+      url,
+      accountId: access.account.id,
+      owner,
+      members,
+      invites,
+      adminLog: owner ? await adminActivity(access.raceId) : undefined,
+    });
     send(res, ctx, 200, 'People', 'people', body);
   });
 

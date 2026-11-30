@@ -19,7 +19,14 @@ interface Details {
   ranks: number;
   hosted?: boolean;
   media?: { bytes: number; capBytes: number } | null;
-  retention?: { raceDate: string; cleanupDate: string | null; extended: boolean; cleanedAt: string | null; canExtend: boolean } | null;
+  retention?: {
+    raceDate: string;
+    cleanupDate: string | null;
+    extended: boolean;
+    cleanedAt: string | null;
+    canExtend: boolean;
+    canCleanup?: boolean;
+  } | null;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -35,18 +42,25 @@ function mediaUsage(m: { bytes: number; capBytes: number }): HTMLElement {
     : 'This race is nearly out of room for photos and videos. Delete some you don\'t need, or ask the site\'s organizer for more room.'));
 }
 
-function retentionStatus(r: NonNullable<Details['retention']>, onExtend: () => void): HTMLElement {
+function retentionStatus(r: NonNullable<Details['retention']>, onExtend: () => void, onCleanup: () => void): HTMLElement {
   if (r.cleanedAt) {
     return h('p', null, `Personal data (photos, videos, family sign-ups) was deleted on ${r.cleanedAt.slice(0, 10)}. Race results stay.`);
   }
+  const buttons = (r.canExtend || r.canCleanup)
+    ? h('div.dn-toolbar', null,
+        r.canExtend ? h('button.dn-btn', { type: 'button', onclick: onExtend }, 'Extend 30 Days (Once)') : null,
+        r.canCleanup ? h('button.dn-btn.dn-btn-danger', { type: 'button', onclick: onCleanup }, 'Delete Photos & Sign-Up Links Now…') : null)
+    : null;
   if (!r.raceDate || !r.cleanupDate) {
-    return h('p.dn-kiosk-hint', null, 'No race date is set yet. Set it on ', h('a', { href: 'plan', style: 'color:var(--dn-link)' }, 'Plan the Race'),
-      ' so DerbyNext knows when to clean up personal data (30 days after the race).');
+    return h('div', null,
+      h('p.dn-kiosk-hint', null, 'No race date is set yet. Set it on ', h('a', { href: 'plan', style: 'color:var(--dn-link)' }, 'Plan the Race'),
+        ' so DerbyNext knows when to clean up personal data (30 days after the race).'),
+      buttons);
   }
   return h('div', null,
     h('p', null, `Personal data (photos, videos, family sign-ups) will be deleted on ${r.cleanupDate}`
       + `${r.extended ? ' (extended once — 60 days after the race)' : ' (30 days after the race)'}. Race results stay.`),
-    r.canExtend ? h('div.dn-toolbar', null, h('button.dn-btn', { type: 'button', onclick: onExtend }, 'Extend 30 Days (Once)')) : null);
+    buttons);
 }
 
 export function initSetupPage(): void {
@@ -177,6 +191,19 @@ export function initSetupPage(): void {
     }
   };
 
+  const cleanupRetention = async () => {
+    if (!await confirmDialog('Delete photos & family sign-up links now?',
+      'Download a .zip backup first if you want to keep photos. This permanently deletes all hosted racer/car photos, replay videos, and family sign-up links while keeping race standings and awards.',
+      'Delete Personal Media Now', true)) return;
+    try {
+      await action('retention.cleanup', {});
+      toast('Deleted hosted photos, videos, and family sign-up links');
+      await load();
+    } catch (err) {
+      failed(err);
+    }
+  };
+
   const importRace = async (file: File) => {
     if (!await confirmDialog('Replace this race?',
       `Importing "${file.name}" replaces all racers, groups, settings, schedule, results, and awards in this race.`,
@@ -225,7 +252,7 @@ export function initSetupPage(): void {
         h('p.dn-kiosk-hint', null, 'Getting this race ready, from the plan to awards, is on ', h('a', { href: './', style: 'color:var(--dn-link)' }, 'Home'),
           '. Your other races are on ', h('a', { href: '/account', style: 'color:var(--dn-link)' }, 'your account'), '.'),
         d.media ? mediaUsage(d.media) : null,
-        d.retention ? retentionStatus(d.retention, extendRetention) : null) : null)
+        d.retention ? retentionStatus(d.retention, extendRetention, cleanupRetention) : null) : null)
       : section('This race',
         d.database.file
           ? h('p', null, h('strong', null, d.database.name ?? ''), h('br'), h('span.dn-mono.dn-kiosk-hint', null, d.database.file))

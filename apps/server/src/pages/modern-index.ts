@@ -275,6 +275,7 @@ export function registerMorePages(router: Router, app: AppContext): void {
       tok: ctx.url.searchParams.get('tok') ?? '', family: ctx.url.searchParams.get('family') ?? '',
       code: ctx.url.searchParams.get('code') ?? '',
       codes: familyCodesOn(ctx.settings),
+      hosted: Boolean(currentRace()),
     }),
   });
   registerModernPage(router, app, {

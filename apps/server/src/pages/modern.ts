@@ -713,6 +713,9 @@ export function registerModernPages(router: Router, app: AppContext): void {
           <div>
             <div style="font-size:12px;color:var(--dn-muted);">Before Race</div>
             <h1 style="margin:4px 0 0;font-size:22px;">${title}</h1>
+            <p style="margin:4px 0 0;font-size:13px;color:var(--dn-muted);">${repo === 'head'
+              ? 'Racer headshots are optional — honor parent photo/talent-release opt-outs. EXIF/GPS metadata is stripped automatically.'
+              : 'Car photos appear on displays and audience ballots (without youth names). EXIF/GPS metadata is stripped automatically.'}</p>
           </div>
           <div class="dn-photos-actions">
             <div class="dn-segmented" role="tablist">

@@ -12,6 +12,7 @@ import { Photos, RENDER_CROPPED, RENDER_ORIGINAL } from '../domain/photos.ts';
 import { Permission } from '../session/permissions.ts';
 import { barcodeToRacerId } from '../domain/racers.ts';
 import { isSvgUpload, rendersToMake, storedName } from '../domain/photo-library.ts';
+import { stripImageMetadata } from '../media/strip-exif.ts';
 
 export { storedName };
 
@@ -50,7 +51,7 @@ export const photoUpload = action({
     if (repo.directory === '') refuse('no-folder', 'No photo folder is set: choose one on Race Files.');
     const target = storedName(photo.filename, (name) => repo.files.exists(photoDir + sep + name));
     try {
-      await repo.files.write(photoDir + sep + target, photo.data, photo.type);
+      await repo.files.write(photoDir + sep + target, stripImageMetadata(photo.data), photo.type);
     } catch (err) {
       // Hosted: the race's media cap
       if (err instanceof Refusal) throw err;
@@ -69,7 +70,7 @@ export const photoUpload = action({
     const cropped = files.get('cropped');
     if (cropped && ACCEPTED_TYPES.has(cropped.type) && !isSvgUpload(cropped.filename, cropped.type, cropped.data)) {
       const croppedRender = repo.lookup(RENDER_CROPPED)!;
-      await repo.files.write(croppedRender.targetFilePath(target), cropped.data, cropped.type);
+      await repo.files.write(croppedRender.targetFilePath(target), stripImageMetadata(cropped.data), cropped.type);
       pathRender = croppedRender;
       reply.cropped = true;
     }

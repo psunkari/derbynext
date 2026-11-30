@@ -47,7 +47,7 @@ export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 /** Addresses at the top of the site that are never races. */
 export const RESERVED_SLUGS = new Set([
   'api', 'js', 'css', 'img', 'assets', 'fonts', 'print', 'admin', 'account', 'accounts', 'login', 'logout', 'signin',
-  'signup', 'static', 'health', 'healthz', 'race', 'races', 'new', 'about', 'help', 'www', 'derbynext',
+  'signup', 'static', 'health', 'healthz', 'race', 'races', 'new', 'about', 'help', 'privacy', 'www', 'derbynext',
 ]);
 
 export function currentRace(): RaceContext | undefined {

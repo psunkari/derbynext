@@ -6,6 +6,7 @@ import { checkDbHealth, hosted, hostedRaceKey, raceDb, raceForSlug } from './db/
 import { accountRoutes, type NewRaceSettings } from './http/account-routes.ts';
 import { adminRoutes } from './http/admin-routes.ts';
 import { renderLandingPage } from './ui/landing.ts';
+import { renderPrivacyPage } from './ui/privacy.ts';
 import { renderSiteShell } from './ui/site-shell.ts';
 import { makeRaceFolder } from './routes/setup.ts';
 import { currentRace, RESERVED_SLUGS, SLUG_PATTERN, withRace } from './http/race-context.ts';
@@ -106,7 +107,7 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
     return;
   }
   if (url.pathname === '/robots.txt') {
-    sendText(res, 200, 'User-agent: *\nDisallow: /\nAllow: /$\nAllow: /css/\nAllow: /img/\nAllow: /favicon.ico\n');
+    sendText(res, 200, 'User-agent: *\nDisallow: /\nAllow: /$\nAllow: /privacy$\nAllow: /css/\nAllow: /img/\nAllow: /favicon.ico\n');
     return;
   }
   // A signed link to a race's media in the folder store (Cloud Storage serves its own)
@@ -137,6 +138,10 @@ async function hostedDispatch(req: IncomingMessage, res: ServerResponse, dispatc
   if (staticFiles && !isPrivatePath(url.pathname) && serveStatic(staticFiles, req, res, url.pathname)) return;
   if (url.pathname === '/') {
     sendHtml(res, 200, renderLandingPage());
+    return;
+  }
+  if (url.pathname === '/privacy') {
+    sendHtml(res, 200, renderPrivacyPage({ hosted: true }));
     return;
   }
   sendHtml(res, 404, renderSiteShell({ title: 'Not Found', narrow: true, headerLinks: [{ label: 'Your account', href: '/account' }] },
@@ -177,10 +182,10 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
   const router = new Router(maxBody);
 
   const app = options.app;
-  /** A requested race's own settings: its folders, under the installation's data folder. */
+  /** A requested race's own settings: its folders, under the installation's data folder, and First Name + Last Initial by default. */
   const newRaceSettings: NewRaceSettings | undefined = app && (async (slug) => {
     const made = makeRaceFolder(hostedRaceFolder(await app.environment(), slug), true);
-    return 'settings' in made ? made.settings : { message: made.message };
+    return 'settings' in made ? [['name-style', '1'], ...made.settings] : { message: made.message };
   });
 
   /** A hosted race's folder on disk, by address. */
@@ -198,6 +203,11 @@ export function createServer(options: ServerOptions): { server: http.Server; sta
     registerHostedRacePages(router, options.app);
   }
   registerActionsApi(router, registry, options.changes, log);
+
+  router.get('/privacy', ({ res }) => {
+    stats.node++;
+    sendHtml(res, 200, renderPrivacyPage({ hosted: hosted() }));
+  });
 
   router.get(HEALTH_PATH, async ({ res }) => {
     stats.node++;

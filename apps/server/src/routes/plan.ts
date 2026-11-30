@@ -33,6 +33,8 @@ export const planSave = action({
     design_awards: field.optText(),
     /** Whose phones reach DerbyNext at the race; left out, as it is. */
     phones: field.optText(),
+    /** How racer names appear on screens and standings ('initial' or 'full'); left out, as it is. */
+    name_style: field.optText(),
     /** Hosted: the race's time zone (an IANA name); left out, as it is. */
     time_zone: field.optText(),
     /** Hosted: the race's date (YYYY-MM-DD, or '' to clear); left out, as it is. */
@@ -62,6 +64,7 @@ export const planSave = action({
       overallTrophies: input.overall_trophies,
       designAwards: input.design_awards?.split('\n').filter(Boolean),
       phones: input.phones === 'everyone' || input.phones === 'ours' ? input.phones : undefined,
+      nameStyle: input.name_style === 'initial' || input.name_style === 'full' ? input.name_style : undefined,
     });
     if (race && input.time_zone !== undefined) {
       const hostedRace = await raceForSlug(race.slug);

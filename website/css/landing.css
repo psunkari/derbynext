@@ -476,6 +476,23 @@ body.dnl-body {
   line-height: 1.62;
 }
 
+.dnl-privacy-more {
+  margin: 20px 0 0;
+  text-align: center;
+  font-size: 14.5px;
+  color: var(--dnl-muted);
+}
+
+.dnl-privacy-more a {
+  color: var(--dnl-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.dnl-privacy-more a:hover {
+  text-decoration: underline;
+}
+
 /* FAQ Accordion */
 .dnl-faq-title {
   margin: 0 0 28px;
@@ -572,12 +589,25 @@ body.dnl-body {
   color: var(--dnl-subtle);
 }
 
+.dnl-footer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .dnl-footer-inner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.dnl-footer-legal {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--dnl-subtle);
 }
 
 .dnl-footer a {

@@ -15,10 +15,9 @@ function escapeCsvCell(value: unknown): string {
   return str;
 }
 
-function familySheets(workbook: Workbook): Workbook {
-  // Include Standings sheets and Awards (skip raw Roster/Results unless needed)
-  const picked = workbook.filter(([title]) => title.startsWith('Standings') || title === 'Awards');
-  return picked.length > 0 ? picked : workbook;
+export function familySheets(workbook: Workbook): Workbook {
+  // Include Standings sheets and Awards only — never expose the raw Roster sheet
+  return workbook.filter(([title]) => title.startsWith('Standings') || title === 'Awards');
 }
 
 /** Exports standings and awards as a UTF-8 CSV string. */

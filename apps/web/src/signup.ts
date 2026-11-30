@@ -90,7 +90,7 @@ async function call(url: string, init?: RequestInit): Promise<SignupReply> {
 export async function initSignupPage(): Promise<void> {
   const root = byId('dn-signup-root');
   if (!root) return;
-  const props = JSON.parse(root.dataset.props ?? '{}') as { tok: string; family: string; code?: string; codes?: boolean };
+  const props = JSON.parse(root.dataset.props ?? '{}') as { tok: string; family: string; code?: string; codes?: boolean; hosted?: boolean };
   const tok = props.tok;
   let data: SignupReply;
   try {
@@ -210,16 +210,19 @@ export async function initSignupPage(): Promise<void> {
           h('div.dn-signup-event', null, data.event),
           h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' },
             h('h1', null, data.racers.length ? 'Your racers' : 'Sign up to race'),
-            liveBadge))),
+            liveBadge),
+          h('p', { style: 'margin:4px 0 0;font-size:13px;color:var(--dn-muted)' },
+            'For parents & legal guardians (18+) — please do not have youth under 13 enter personal information directly.'))),
       data.racers.length ? data.racers.map(racerCard) : null,
       data.open ? form() : data.racers.length ? null : h('div.dn-signup-card', null, h('p', null,
         'Sign-up is closed. To change anything, ask at the check-in table on race day.')),
-      data.shared ? h('div.dn-signup-card', null,
-        h('p', { style: 'margin:0 0 8px' }, h('strong', null, 'Official Results'), ' — download the full race results:'),
-        h('div.dn-toolbar', null,
-          h('a.dn-btn', { href: 'api/results/export.csv' }, 'Download CSV'),
-          h('a.dn-btn', { href: 'api/results/export.pdf' }, 'Download PDF'))) : null,
-      h('p.dn-signup-note', null, 'Only you can see your racers on this page.'),
+      h('p.dn-signup-note', null,
+        h('strong', null, 'Privacy notice: '),
+        `Only your family sees this page. Adult race volunteers use your racer’s name, ${data.groupWord.toLowerCase()}, and optional car photo for check-in, venue heat displays, and awards; audience ballots show car photos and numbers only. `,
+        props.hosted
+          ? 'Location metadata is stripped from photos, and hosted photos & sign-up links are deleted within 30 days after race day. '
+          : 'Location (EXIF/GPS) metadata is stripped from uploaded photos. ',
+        h('a', { href: '/privacy', target: '_blank', rel: 'noopener', style: 'color:var(--dn-link)' }, 'Privacy details')),
       props.codes ? h('details.dn-signup-note', null,
         h('summary', null, 'Have a family code from a check-in card?'), codeForm(tok)) : null,
       data.racers.length ? h('details.dn-signup-note', null,
@@ -319,7 +322,8 @@ export function initFamilySignupPage(): void {
     toast('QR code downloaded');
   }));
   const linkBox = h('div.dn-stack', null,
-    field('The sign-up link, for the newsletter or an email', link),
+    field('The sign-up link, for your unit email or private parent group', link,
+      'Share directly with parents and guardians (18+) — avoid posting this link on public social media pages, and ask families not to forward it publicly.'),
     h('div.dn-toolbar', null, copy, downloadQr, h('a.dn-btn', { href: props.url, target: '_blank' }, 'See what families see')));
   void drawQr(qr, props.url, 180);
   let shared = props.shared;

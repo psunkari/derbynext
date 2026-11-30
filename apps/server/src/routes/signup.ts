@@ -36,6 +36,7 @@ import { purposeToken, validPurposeToken } from '../session/mobile-checkin-token
 import { cookieValue, isHttpsRequest } from '../session/node-sessions.ts';
 import { Permission } from '../session/permissions.ts';
 import { action, field, refuse } from '../calls/define.ts';
+import { stripImageMetadata } from '../media/strip-exif.ts';
 
 const FAMILY_COOKIE = 'dn_family';
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif']);
@@ -322,7 +323,7 @@ export function registerSignup(router: Router, app: AppContext, changes?: Change
     }
     const name = storedName(`car-${racerid}.${photo.type === 'image/png' ? 'png' : photo.type === 'image/gif' ? 'gif' : 'jpg'}`,
       (n) => repo.files.exists(dir + sep + n));
-    await repo.files.write(dir + sep + name, photo.data, photo.type);
+    await repo.files.write(dir + sep + name, stripImageMetadata(photo.data), photo.type);
     await assignPhoto(o.db, repo, racerid, name);
     await recordAction(o.db, { action: 'photo.upload', repo: 'car', photo: name, racer: racerid });
     changes?.publish('photo.upload');
